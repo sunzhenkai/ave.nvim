@@ -13,8 +13,8 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 `0.1.0`: layout + terminal + bridge + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`, with a connection shim for all three agents.
 
 - The exploration path stack works and is persisted per workspace (`stdpath("state")/ave/path-<hash>.json`), so it survives an nvim restart.
-- Editor integration is on demand: ordinary file reads and edits do not open files, and explicit requests not to use ave or operate the editor take precedence.
-- Guided tour: when a walkthrough is needed, the agent sends one ordered list of blocks (file + line range + explanation) in a single call; you step through them, and `3<leader>ag` jumps straight to block 3.
+- Intent-driven editor integration: routine file reads and edits never hijack the editor; tracing a multi-file call chain or flow proactively pushes a guided tour before answering, and locating a specific implementation opens it; explicit requests not to use ave or operate the editor take precedence.
+- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + explanation) in a single call; you step through them, and `3<leader>ag` jumps straight to block 3.
 - All three agents operate the editor only through explicit tool calls; Pi needs `:Ave install pi` first.
 
 ## Install
@@ -105,7 +105,7 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 
 Tour and path are two different things: the path records explicit `editor_open` jumps, while the tour is a linear script the agent pushes once when needed. While a tour is active, `<leader>a[` / `<leader>a]` walk the tour; otherwise they walk the path.
 
-Ask to “open the implementation of xxx in the editor” for a jump, or “create a walkthrough” / “walk me through the xxx flow with the code” for a tour. “Explain the xxx logic” normally produces text only; explicit requests not to use ave or operate the editor take precedence.
+Tracing a multi-file call chain, request/data flow, or root-cause path proactively pushes an `editor_tour` before the final reply; asking where a specific implementation lives or to open/jump triggers `editor_open`. Routine coding, commands, and conceptual Q&A stay in chat; explicit requests not to use ave or operate the editor take precedence.
 
 The agent side needs no manual setup: `ave` registers its MCP server the way each agent expects (see [docs/agents.md](docs/agents.md)).
 

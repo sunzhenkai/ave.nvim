@@ -68,10 +68,11 @@ tool_search tool`，工具对模型不可见。项目级 `.pi/mcp.json` 需要�
 同时 user skill（如 `code-explore`）的输出模板可能覆盖 MCP `instructions`，所以触发边界不能只写在
 工具描述里。
 
-三个 adapter 都注入 `lua/ave/agent/adapters/init.lua` 的 `M.directive`：默认只在聊天中回答，
-普通文件读写和跨文件分析不自动操作编辑器；有明确或较强的展示需求时才调用 `editor_open` /
-`editor_tour`，用户明确禁止时优先遵守。
+三个 adapter 都注入 `lua/ave/agent/adapters/init.lua` 的 `M.directive`：调研、搜索和改代码过程中的普通读写
+不自动调用 `editor_open`，纯概念问答和简短结论只在聊天中回答；梳理跨文件调用链、请求/数据流或排查多处
+关联路径时，读完后在交付前主动一次性调用 `editor_tour`；查询单个实现或明确要求打开/跳转时调用
+`editor_open`；用户明确禁止时优先遵守。
 
-claude 额外通过 `--append-system-prompt` 指明：只有确需调用某个 ave 工具时才用 `ToolSearch`
-加载对应工具，否则不加载。codex 使用 `-c 'developer_instructions="…"'`，pi 使用
-`--append-system-prompt`；三者的触发规则保持一致。
+claude 额外通过 `--append-system-prompt` 指明：命中需要联动编辑器的场景（梳理跨文件流程、定位实现、
+读取当前上下文或 LSP）时先用 `ToolSearch` 加载对应 ave 工具再调用，普通读写和纯文字问答不加载。
+codex 使用 `-c 'developer_instructions="…"'`，pi 使用 `--append-system-prompt`；三者的触发规则保持一致。

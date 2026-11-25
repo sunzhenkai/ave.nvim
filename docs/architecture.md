@@ -92,9 +92,9 @@ pyright 有个坑：nvim 0.12 + pyright 1.1.401 下 `initialize`/`initialized`/`
 所有可见编辑器操作都由 Agent 主动调用 MCP 工具产生；普通 `Read` / `Edit` / `Write` 不注册
 被动跟随 hook，也不会自动发 `editor.open`。
 
-触发边界随各 Agent 的高优先级提示词和 MCP instructions 注入：`editor_open` 用于明确的打开、
-跳转、跟随需求，或明显需要结合编辑器当前位置、选区、代码视图的任务；`editor_tour` 用于走读需求，
-或明显适合按有序代码块阅读的跨文件流程。单纯解释、总结和普通跨文件分析不必然触发。
+触发边界随各 Agent 的高优先级提示词和 MCP instructions 同步注入：过程性文件读写、普通编码和纯概念问答
+不自动操作编辑器；梳理跨文件调用链、请求/数据流、状态流转或多文件排查路径时，读完后在交付前主动推送
+`editor_tour`；查询单个关键实现或要求打开/跳转时调用 `editor_open`。
 用户明确禁止使用 ave 或可见编辑器操作时，禁止规则优先。
 
 ## 全屏

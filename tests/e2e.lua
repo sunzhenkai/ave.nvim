@@ -80,7 +80,7 @@ ex.reset()
 check("load restores", ex.load() and #ex.stack == saved, #ex.stack .. "/" .. saved)
 check("load keeps index", ex.idx <= #ex.stack)
 
--- agent 适配：编辑器操作按需触发，普通读写不注册被动跟随
+-- agent 适配：过程读写不乱跳，流程梳理主动推 tour，明确禁止优先
 do
   local cfg = require("ave.config").get()
   local sess = { id = "t", root = vim.fn.getcwd(), socket = "/tmp/x.sock" }
@@ -89,9 +89,9 @@ do
   check("claude loads mcp config", joined:find("--mcp%-config") ~= nil)
   check("claude carries directive", joined:find("--append%-system%-prompt") ~= nil)
   check("claude directive names tour", joined:find("editor_tour") ~= nil)
-  check("claude loads deferred tools on demand", joined:find("仅在确需调用", 1, true) ~= nil, joined)
-  check("directive defaults to chat only", joined:find("默认只在聊天中回答", 1, true) ~= nil, joined)
-  check("directive gates tour and open", joined:find("普通文件读写和跨文件分析本身不构成触发理由", 1, true) ~= nil, joined)
+  check("claude loads deferred tools on scene match", joined:find("先用 ToolSearch 加载对应 ave 工具", 1, true) ~= nil, joined)
+  check("directive keeps routine reads quiet", joined:find("普通文件读写不要自动调用 editor_open", 1, true) ~= nil, joined)
+  check("directive proactively triggers tour for flows", joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil, joined)
   check("directive honors explicit refusal", joined:find("明确禁止优先", 1, true) ~= nil, joined)
   check("claude disables passive follow", sess.settings == nil and joined:find("--settings", 1, true) == nil, joined)
   check("claude writes no hook settings", vim.fn.filereadable(vim.fn.stdpath("cache") .. "/ave/session-t/settings.json") == 0)
@@ -100,11 +100,11 @@ do
 
   local cs = require("ave.agent.adapters.codex").spec({ id = "t", root = "/tmp", socket = "/tmp/x.sock" }, cfg)
   local cj = table.concat(cs.cmd, " ")
-  check("codex carries directive", cj:find("developer_instructions") ~= nil and cj:find("editor_tour") ~= nil)
+  check("codex carries directive", cj:find("developer_instructions") ~= nil and cj:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
 
   local ps = require("ave.agent.adapters.pi").spec({ id = "t", root = "/tmp", socket = "/tmp/x.sock" }, cfg)
   local pj = table.concat(ps.cmd, " ")
-  check("pi carries directive", pj:find("append%-system%-prompt") ~= nil and pj:find("editor_tour") ~= nil)
+  check("pi carries directive", pj:find("append%-system%-prompt") ~= nil and pj:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
 end
 
 -- 自定义 flag：cmd 原样带下去，只配一个 agent 不能把其他 agent 抹掉

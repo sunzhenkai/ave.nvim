@@ -223,13 +223,13 @@ if (sub === "hook") {
     { name: "ave", version: "0.1.0" },
     {
       instructions: [
-        "This server is attached to the user's Neovim session. Do not operate the editor by default: ordinary file reads, searches, edits, and multi-file analysis are not reasons to call editor_open or editor_tour.",
+        "This server is attached to the user's Neovim session. Do not call editor_open during ordinary file reads, searches, or edits, and keep pure conceptual Q&A, short answers, or routine coding in chat only.",
         "Prefer editor_lsp over grep when you need a definition or all references: it uses the language server the user already has.",
         "Call editor_context before answering questions about 'this file', 'the current selection', or 'where the user is'.",
-        "Use editor_open only when the user asks to open, jump, or follow, or when the task clearly needs the editor's current position, selection, or code view. Pass snippet (one stable unique line of code) together with line; it survives edits and tells you when a line number went stale.",
-        "Use editor_tour once only when the user asks for a walkthrough, or when a multi-file flow clearly benefits from reading ordered code blocks; a request to explain or summarize alone is not enough. Read first, then send the complete ordered list (file, line or line range, one or two sentences of explanation) instead of narrating each hop. Only if the list is too long for one call, append the remaining blocks.",
+        "Proactively call editor_tour once before delivering your answer whenever tracing or explaining a multi-file call chain, request/data flow, state transition, or multi-file root-cause path (or when the user asks for a walkthrough). Read first, then send the complete ordered list (file, line or line range, one or two sentences of explanation) instead of narrating each hop. Only if the list is too long for one call, append the remaining blocks with append=true.",
+        "Call editor_open when the user asks to open, jump, or locate code, or asks where a specific implementation lives (default focus=false; skip scattered editor_open calls when you already sent an editor_tour). Pass snippet (one stable unique line of code) together with line; it survives edits and tells you when a line number went stale.",
         "Explicit prohibitions take precedence: if the user says not to use ave, call no ave tools; if the user only forbids opening the editor or a walkthrough, avoid visible editor operations while read-only editor_context and editor_lsp remain allowed.",
-        "Work off the files already on disk in the workspace on its current git branch: never copy them to a temp directory or check out another revision to make line numbers match, and mention the difference in a block's note instead.",
+        "Work off the files already on disk in the workspace on its current git branch by default: never switch branches or copy files to a temp directory to make line numbers match. If the user explicitly asked to inspect another branch or worktree, you may pass its real on-disk absolute paths and note branch differences.",
       ].join(" "),
     },
   );
@@ -243,7 +243,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_open",
-    "Open a file when the user asks for editor navigation or the task clearly needs the code view. Set focus=false (default) to keep the user's cursor where it is.",
+    "Open a file when the user asks to jump/open or asks where a specific implementation lives (not during routine file reads/edits). Set focus=false (default) to keep the user's cursor where it is.",
     {
       file: z.string().describe("Absolute path, or path relative to the workspace root"),
       line: z.number().int().positive().optional().describe("1-based target line"),
@@ -294,7 +294,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_tour",
-    "Show a walkthrough when requested or clearly useful for reading an ordered multi-file flow: one loclist of blocks plus explanations pinned above the code. Send the whole ordered list in one call; do not narrate or confirm block by block.",
+    "Push an ordered multi-file walkthrough (loclist of blocks plus explanations pinned above the code). Call once before answering when tracing/explaining a multi-file call chain, request/data flow, or when a walkthrough is requested; do not narrate or confirm block by block.",
     {
       title: z.string().optional().describe("Short name of the flow, e.g. '下单校验链路'"),
       append: z
@@ -313,7 +313,7 @@ if (sub === "hook") {
         .min(1)
         .describe("Ordered blocks; the user walks them with prev/next"),
     },
-    (args) => run("tour.set", { title: args.title, blocks: args.blocks }),
+    (args) => run("tour.set", { title: args.title, blocks: args.blocks, append: args.append }),
   );
 
   await server.connect(new StdioServerTransport());

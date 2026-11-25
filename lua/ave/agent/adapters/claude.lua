@@ -1,7 +1,7 @@
 -- Claude Code：CLI 参数吃 MCP 配置，且支持 --strict-mcp-config 屏蔽用户级配置
 local M = {}
 
-M.directive = "claude 把 MCP 工具压成 deferred；仅在确需调用某个 ave 工具时先 ToolSearch 加载对应工具，否则不要加载。"
+M.directive = "claude 把 MCP 工具压成 deferred；命中下面需要联动编辑器的场景（如梳理跨文件流程推 editor_tour、定位实现用 editor_open、读取当前上下文或 LSP）时，先用 ToolSearch 加载对应 ave 工具再调用；普通读写和纯文字问答不加载。"
   .. require("ave.agent.adapters").directive
 
 function M.spec(sess, cfg)
