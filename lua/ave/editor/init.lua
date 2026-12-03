@@ -98,6 +98,84 @@ function M.center_block(win, first, last)
   vim.api.nvim_win_set_cursor(win, { first, 0 })
 end
 
+local function resolve_neotree_target(utils, root_path, target)
+  local norm_root = utils.normalize_path(root_path)
+  local norm_target = utils.normalize_path(target)
+  if utils.is_subpath(norm_root, norm_target) then
+    return norm_target
+  end
+  local uv = vim.uv or vim.loop
+  local real_root = uv.fs_realpath(norm_root)
+  local real_target = uv.fs_realpath(norm_target)
+  if not (real_root and real_target) then
+    return nil
+  end
+  local real_root_n = utils.normalize_path(real_root)
+  local real_target_n = utils.normalize_path(real_target)
+  if real_target_n == real_root_n then
+    return norm_root
+  end
+  if utils.is_subpath(real_root_n, real_target_n) then
+    local suffix = real_target_n:sub(#real_root_n + 1)
+    local sep = (norm_root:sub(-1) == "/" or suffix:sub(1, 1) == "/") and "" or "/"
+    return utils.normalize_path(norm_root .. sep .. suffix)
+  end
+  return nil
+end
+
+local function reveal_neotree(path)
+  if not package.loaded["neo-tree.sources.manager"] then
+    return
+  end
+  local nt_wins = {}
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local b = vim.api.nvim_win_get_buf(w)
+    if vim.bo[b].filetype == "neo-tree" then
+      nt_wins[#nt_wins + 1] = w
+    end
+  end
+  if #nt_wins == 0 then
+    return
+  end
+  local ok_m, manager = pcall(require, "neo-tree.sources.manager")
+  local ok_r, renderer = pcall(require, "neo-tree.ui.renderer")
+  local ok_u, utils = pcall(require, "neo-tree.utils")
+  if not (ok_m and ok_r and ok_u) then
+    return
+  end
+  for _, w in ipairs(nt_wins) do
+    local ok_s, state = pcall(manager.get_state_for_window, w)
+    if ok_s and type(state) == "table" and (state.name == "filesystem" or state.name == "buffers") then
+      local follow = state.follow_current_file
+      local follow_enabled = follow == true or (type(follow) == "table" and follow.enabled)
+      local in_search = state.search_pattern and state.search_pattern ~= ""
+      if
+        follow_enabled
+        and state.path
+        and state.current_position ~= "float"
+        and state.current_position ~= "current"
+        and not in_search
+        and renderer.window_exists(state)
+      then
+        local target = resolve_neotree_target(utils, state.path, path)
+        if target then
+          local ok_n, node = pcall(function()
+            return state.tree and state.tree:get_node()
+          end)
+          local already = ok_n and node and node:get_id() == target
+          if not already then
+            pcall(manager.navigate, state, state.path, target, function()
+              if renderer.window_exists(state) then
+                pcall(renderer.focus_node, state, target, true)
+              end
+            end)
+          end
+        end
+      end
+    end
+  end
+end
+
 function M.open(p)
   local path = M.resolve(p.file)
   if not path then
@@ -107,6 +185,7 @@ function M.open(p)
   M.navigating = true
   vim.fn.bufload(buf)
   M.navigating = false
+  vim.bo[buf].buflisted = true
   local want = tonumber(p.line) or 1
   local line, stale = want, nil
   if p.snippet and p.snippet ~= "" then
@@ -135,6 +214,7 @@ function M.open(p)
     vim.api.nvim_set_current_win(win)
   end
   M.mark(buf, line, math.max(line, end_line or line))
+  reveal_neotree(path)
   if not p.from_path then
     require("ave.explore").push(p, { file = path, line = line, end_line = end_line })
   end

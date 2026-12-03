@@ -7,13 +7,29 @@ local function valid_win(w)
   return w ~= nil and vim.api.nvim_win_is_valid(w)
 end
 
+local function is_file_win(w)
+  if not valid_win(w) or w == state.win then
+    return false
+  end
+  if vim.api.nvim_win_get_config(w).relative ~= "" then
+    return false
+  end
+  local bt = vim.bo[vim.api.nvim_win_get_buf(w)].buftype
+  return bt == "" or bt == "acwrite"
+end
+
 function M.work_win()
-  if valid_win(state.work_win) then
+  if is_file_win(state.work_win) then
     return state.work_win
   end
-  -- 没有记录时：取一个非终端窗口，避免把内容塞进 agent 面板
+  -- 没有记录时：优先取普通文件窗口，避免把内容塞进 agent 面板、neo-tree 或列表窗口
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if w ~= state.win then
+    if is_file_win(w) then
+      return w
+    end
+  end
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if w ~= state.win and vim.api.nvim_win_get_config(w).relative == "" then
       return w
     end
   end

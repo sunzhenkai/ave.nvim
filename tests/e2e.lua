@@ -372,5 +372,139 @@ check("term mode maps Esc", has_map("t", "<Esc>"))
 check("normal mode maps i", has_map("n", "i"))
 check("normal mode maps a", has_map("n", "a"))
 
+-- 跳转流程联动 neo-tree：buflisted、work_win 避开侧边栏、不抢焦点联动 follow
+do
+  local L = require("ave.ui.layout")
+  local work_win = vim.api.nvim_get_current_win()
+  local work_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_win_set_buf(work_win, work_buf)
+
+  vim.cmd("vsplit")
+  local nt_win = vim.api.nvim_get_current_win()
+  local nt_buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[nt_buf].buftype = "nofile"
+  vim.bo[nt_buf].filetype = "neo-tree"
+  vim.api.nvim_win_set_buf(nt_win, nt_buf)
+
+  vim.cmd("vsplit")
+  local panel_win = vim.api.nvim_get_current_win()
+  local panel_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_win_set_buf(panel_win, panel_buf)
+
+  -- work_win 避开 neo-tree 和 agent 面板
+  L.__test_attach(panel_buf, nt_win, -1, panel_win)
+  check("work_win skips neo-tree when work_win invalid", L.work_win() == work_win, L.work_win())
+  L.set_work_win(nil)
+  check("work_win fallback skips neo-tree", L.work_win() == work_win, L.work_win())
+  L.set_work_win(work_win)
+
+  local nav_calls, focus_calls = {}, {}
+  local cur_state = {
+    name = "filesystem",
+    path = root,
+    current_position = "left",
+    follow_current_file = { enabled = true },
+  }
+  local old_loaded = {
+    manager = package.loaded["neo-tree.sources.manager"],
+    renderer = package.loaded["neo-tree.ui.renderer"],
+    utils = package.loaded["neo-tree.utils"],
+  }
+  package.loaded["neo-tree.utils"] = {
+    normalize_path = function(p)
+      return vim.fs.normalize(p)
+    end,
+    is_subpath = function(base, target)
+      base = vim.fs.normalize(base)
+      target = vim.fs.normalize(target)
+      return target == base or target:sub(1, #base + 1) == base .. "/"
+    end,
+  }
+  package.loaded["neo-tree.ui.renderer"] = {
+    window_exists = function(st)
+      return st == cur_state
+    end,
+    focus_node = function(st, id, do_not_focus)
+      focus_calls[#focus_calls + 1] = { state = st, id = id, do_not_focus = do_not_focus }
+    end,
+  }
+  package.loaded["neo-tree.sources.manager"] = {
+    get_state_for_window = function(w)
+      if w == nt_win then
+        return cur_state
+      end
+    end,
+    navigate = function(st, path, reveal_file, cb)
+      nav_calls[#nav_calls + 1] = { state = st, path = path, reveal = reveal_file }
+      if cb then
+        cb()
+      end
+    end,
+  }
+
+  -- 1. 焦点在 agent 面板时 editor.open 联动 neo-tree 且不抢焦点
+  vim.api.nvim_set_current_win(panel_win)
+  local res1 = E.open({ file = "lua/ave/config.lua", line = 5 })
+  local cfg_buf = vim.fn.bufnr(res1.file)
+  check("open marks buffer listed", cfg_buf > 0 and vim.bo[cfg_buf].buflisted == true)
+  check("open triggers neo-tree navigate", #nav_calls == 1 and nav_calls[1].reveal == res1.file, vim.inspect(nav_calls))
+  check("open focuses neo-tree node without stealing focus", #focus_calls == 1 and focus_calls[1].do_not_focus == true)
+  check("open keeps focus on panel", vim.api.nvim_get_current_win() == panel_win)
+
+  -- 2. tour.goto 同样联动 neo-tree
+  nav_calls, focus_calls = {}, {}
+  T.set({
+    { file = "lua/ave/config.lua", line = 5, note = "step 1" },
+    { file = "lua/ave/state.lua", line = 10, note = "step 2" },
+  }, "neo-tree tour")
+  nav_calls, focus_calls = {}, {}
+  local tres = T.goto(2)
+  check("tour goto triggers neo-tree navigate", tres and #nav_calls == 1 and nav_calls[1].reveal == tres.file, vim.inspect(nav_calls))
+  check("tour goto focuses neo-tree node", #focus_calls == 1 and focus_calls[1].id == tres.file and focus_calls[1].do_not_focus == true)
+  T.clear()
+
+  -- 3. buffers source 同样联动
+  nav_calls, focus_calls = {}, {}
+  cur_state.name = "buffers"
+  local res2 = E.open({ file = "lua/ave/init.lua", line = 3 })
+  check("buffers source follows open", #nav_calls == 1 and nav_calls[1].reveal == res2.file, vim.inspect(nav_calls))
+
+  -- 4. 负向边界：关闭 follow / float / current / root 外路径 / 无 neo-tree 窗口
+  cur_state.name = "filesystem"
+  nav_calls = {}
+  cur_state.follow_current_file = { enabled = false }
+  E.open({ file = "lua/ave/config.lua", line = 5 })
+  check("respects disabled follow_current_file", #nav_calls == 0, #nav_calls)
+
+  cur_state.follow_current_file = { enabled = true }
+  cur_state.current_position = "float"
+  E.open({ file = "lua/ave/config.lua", line = 5 })
+  check("skips float position", #nav_calls == 0, #nav_calls)
+
+  cur_state.current_position = "current"
+  E.open({ file = "lua/ave/config.lua", line = 5 })
+  check("skips current position", #nav_calls == 0, #nav_calls)
+
+  cur_state.current_position = "left"
+  cur_state.path = root .. "/lua/ave/ui"
+  E.open({ file = "lua/ave/config.lua", line = 5 })
+  check("skips file outside neo-tree root", #nav_calls == 0, #nav_calls)
+
+  cur_state.path = root
+  vim.bo[nt_buf].filetype = ""
+  E.open({ file = "lua/ave/config.lua", line = 5 })
+  check("skips when no neo-tree window in tab", #nav_calls == 0, #nav_calls)
+
+  package.loaded["neo-tree.sources.manager"] = old_loaded.manager
+  package.loaded["neo-tree.ui.renderer"] = old_loaded.renderer
+  package.loaded["neo-tree.utils"] = old_loaded.utils
+  pcall(vim.api.nvim_win_close, panel_win, true)
+  pcall(vim.api.nvim_win_close, nt_win, true)
+  pcall(vim.api.nvim_buf_delete, panel_buf, { force = true })
+  pcall(vim.api.nvim_buf_delete, nt_buf, { force = true })
+  pcall(vim.api.nvim_buf_delete, work_buf, { force = true })
+  L.__test_detach()
+end
+
 io.stdout:write(fails == 0 and "ALL PASS\n" or ("FAILED " .. fails .. "\n"))
 vim.cmd(fails == 0 and "qa!" or "cq!")
