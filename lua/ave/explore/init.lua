@@ -132,10 +132,12 @@ local function map_list_keys()
       M.move(-vim.v.count1)
     end, opts)
   end
-  -- 复用同一个 loclist buffer 时，清掉 tour 留下的父子层级快捷键，避免在 path 列表误触发
+  -- 复用同一个 loclist buffer 时，清掉 tour 留下的父子层级快捷键与自定义着色，恢复原生 qf 语法
   for _, key in ipairs({ "h", "l", "<Left>", "<Right>" }) do
     pcall(vim.keymap.del, "n", key, { buffer = qbuf })
   end
+  vim.api.nvim_buf_clear_namespace(qbuf, vim.api.nvim_create_namespace("ave_tour_hl"), 0, -1)
+  vim.bo[qbuf].syntax = "qf"
 end
 
 function M.sync()

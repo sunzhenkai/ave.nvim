@@ -85,7 +85,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave full             " 面板全屏 / 退出全屏
 :Ave tour             " 重开当前业务导览的块列表
 :Ave tour off         " 收起导览
-:Ave goto 3           " 跳到导览第 3 块
+:Ave goto 3           " 跳到导览第 3 块（也支持层级编号如 :Ave goto 1.2）
 ```
 
 默认键位（`setup()` 时就装好，不需要先 `:Ave`；可在 `setup()` 里覆盖）：

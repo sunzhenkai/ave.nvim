@@ -308,7 +308,7 @@ do
     end
   end
   local built = T.items()
-  check("tour lists blocks", #built == 3 and built[1].text:match("%[1%]") ~= nil, #built)
+  check("tour lists blocks", #built == 3 and built[1].text:match("^▶ 1  ") ~= nil, built[1] and built[1].text)
   check("tour marks current", built[1].text:match("^▶") ~= nil and built[2].text:match("^▶") == nil)
   local real_paths_ok = true
   for _, it in ipairs(built) do
@@ -324,16 +324,9 @@ do
     end
   end
   check("tour creates no ellipsis ghost buffer", not has_ellipsis_buf)
-  local display_widths = {}
   local qf_lines = qf ~= 0 and vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(qf), 0, -1, false) or {}
-  for _, l in ipairs(qf_lines) do
-    local col = l:match("^([^|]*)|")
-    if col then
-      display_widths[vim.fn.strdisplaywidth(col)] = true
-    end
-  end
-  check("tour rendered filenames equal display width", vim.tbl_count(display_widths) == 1, vim.inspect(qf_lines))
-  check("tour rendered long path truncated for display", qf_lines[2] and qf_lines[2]:find("…", 1, true) ~= nil, qf_lines[2])
+  check("tour renders path suffix with line range", qf_lines[1] and qf_lines[1]:match("  lua/ave/config%.lua%[5%]$") ~= nil, qf_lines[1])
+  check("tour rendered long path truncated in suffix", qf_lines[2] and qf_lines[2]:match("  …/sample_target%.lua%[2%]$") ~= nil, qf_lines[2])
   check("tour note pinned", #vim.api.nvim_buf_get_extmarks(
     vim.fn.bufnr(vim.fn.fnamemodify("lua/ave/config.lua", ":p")),
     vim.api.nvim_create_namespace("ave_note"), 0, -1, {}
@@ -384,17 +377,16 @@ do
   T.clear()
   local left = 0
   for _, w in ipairs(vim.api.nvim_list_wins()) do
-    for _, it in ipairs(vim.fn.getloclist(w)) do
-      if (it.text or ""):match("%[%d+%]") then
-        left = left + 1
-      end
+    local info = vim.fn.getloclist(w, { title = 0, size = 0 })
+    if (info.title or ""):match("^ave tour") then
+      left = left + (info.size or 0)
     end
   end
   check("tour cleared", T.active() == false and left == 0, left)
   pcall(vim.fn.delete, "/tmp/ave-tour-very-long-directory-segment-test", "rf")
 end
 
--- 多层级缩进导览：depth 规范化、树形缩进、定宽行号列、同层上下跳、h/l 进出父子节点、:Ave path 回退导览
+-- 多层级缩进导览：depth 规范化、严格缩进 + n.m 编号、尾部 path[x-y]、同层上下跳、h/l 进出父子节点、:Ave path 回退导览
 do
   local hr = T.set({
     { file = "lua/ave/init.lua", line = 1, end_line = 12, depth = 0, note = "主流程" },
@@ -408,24 +400,28 @@ do
   check("hierarchy accepts level alias", T.list[2].depth == 1, T.list[2].depth)
   check("hierarchy clamps skipped depth", T.list[3].depth == 2, T.list[3].depth)
 
+  -- n.m 层级编号 + 严格每层 2 空格缩进（不被其他符号抵消）
   local hitems = T.items()
-  check("hierarchy marks branch node", hitems[1].text:find("▾ %[1%]") ~= nil, hitems[1].text)
-  check("hierarchy indents child with tree branch", hitems[2].text:find("└ ▾ %[2%]") ~= nil, hitems[2].text)
-  check("hierarchy indents grandchild deeper", hitems[3].text:find("  └ %[3%]") ~= nil, hitems[3].text)
+  check("hierarchy root label and zero indent", hitems[1].text:match("^▶ 1  主流程$") ~= nil, hitems[1].text)
+  check("hierarchy child label 1.1 indented by 2 spaces", hitems[2].text:match("^    1%.1  子步骤A$") ~= nil, hitems[2].text)
+  check("hierarchy grandchild label 1.1.1 indented by 4 spaces", hitems[3].text:match("^      1%.1%.1  ") ~= nil, hitems[3].text)
+  check("hierarchy sibling label 1.2 indented by 2 spaces", hitems[4].text:match("^    1%.2  子步骤B$") ~= nil, hitems[4].text)
+  check("hierarchy second root label 2 aligned with 1", hitems[5].text:match("^  2  主流程下一步$") ~= nil, hitems[5].text)
+  check("hierarchy second root child label 2.1", hitems[6].text:match("^    2%.1  子步骤$") ~= nil, hitems[6].text)
 
-  -- 行号范围放 |...| 内并定宽对齐，确保右侧缩进笔直
+  -- 按 n.m 层级编号直接跳转
+  check("hierarchy goto by n.m label", T.goto("1.2") and T.idx == 4, T.idx)
+  check("hierarchy goto returns to 1", T.goto(1) and T.idx == 1, T.idx)
+
+  -- 尾部路径格式：path[x-y] 且无 | 分隔符，extmark 正常分段着色
   local hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
   if hqf ~= 0 then
-    local hlines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(hqf), 0, -1, false)
-    local sep_cols = {}
-    for _, l in ipairs(hlines) do
-      local prefix = l:match("^([^|]*|[^|]*)|")
-      if prefix then
-        sep_cols[vim.fn.strdisplaywidth(prefix)] = true
-      end
-    end
-    check("hierarchy line-range column aligned", vim.tbl_count(sep_cols) == 1, vim.inspect(hlines))
-    check("hierarchy renders end_line range in column", hlines[5] and hlines[5]:find("|105-146|", 1, true) ~= nil, hlines[5])
+    local hbuf = vim.api.nvim_win_get_buf(hqf)
+    local hlines = vim.api.nvim_buf_get_lines(hbuf, 0, -1, false)
+    check("hierarchy suffix path[x-y] on line 1", hlines[1] and hlines[1]:match("  lua/ave/init%.lua%[1%-12%]$") ~= nil, hlines[1])
+    check("hierarchy suffix path[x-y] on line 5", hlines[5] and hlines[5]:match("  lua/ave/ui/layout%.lua%[105%-146%]$") ~= nil, hlines[5])
+    check("hierarchy suffix single line path[x] on line 3", hlines[3] and hlines[3]:match("  lua/ave/state%.lua%[1%]$") ~= nil, hlines[3])
+    check("hierarchy applies custom extmark highlights", #vim.api.nvim_buf_get_extmarks(hbuf, vim.api.nvim_create_namespace("ave_tour_hl"), 0, -1, {}) > 0)
   end
 
   -- 同层上下跳：从 [1] 跳过子树 [2,3,4] 直达 [5]，再回 [1]

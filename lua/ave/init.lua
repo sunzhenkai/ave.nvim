@@ -117,12 +117,12 @@ function M.setup(opts)
         end
       end
     end
-    -- 计数前缀直接跳块：3<leader>ag；不带计数就提示输入
+    -- 计数前缀直接跳块：3<leader>ag；不带计数就提示输入（支持行号或 1.2 层级编号）
     if cfg.keys.jump then
       vim.keymap.set("n", cfg.keys.jump, function()
-        local n = vim.v.count > 0 and vim.v.count or tonumber(vim.fn.input("tour block: "))
-        if n then
-          M.dispatch({ "goto", tostring(n) })
+        local target = vim.v.count > 0 and tostring(vim.v.count) or vim.trim(vim.fn.input("tour block: "))
+        if target ~= "" then
+          M.dispatch({ "goto", target })
         end
       end, { desc = "ave: jump to tour block (count)" })
     end
@@ -323,15 +323,15 @@ function M.dispatch(args)
       return notify(tostring(err), vim.log.levels.WARN)
     end
   elseif sub == "goto" then
-    local n = tonumber(args[2])
-    if not n then
-      return notify("usage: :Ave goto <index>", vim.log.levels.WARN)
+    local target = args[2]
+    if not target or target == "" then
+      return notify("usage: :Ave goto <index|n.m>", vim.log.levels.WARN)
     end
-    local res, err = require("ave.tour").goto(n)
+    local res, err = require("ave.tour").goto(target)
     if not res then
       return notify(tostring(err), vim.log.levels.WARN)
     end
-    notify(("tour %d/%d "):format(res.index, res.total) .. vim.fn.fnamemodify(res.file, ":t"), vim.log.levels.INFO)
+    notify(("tour %s (%d/%d) "):format(res.label or tostring(res.index), res.index, res.total) .. vim.fn.fnamemodify(res.file, ":t"), vim.log.levels.INFO)
   elseif sub == "ask" then
     ask_question(false)
   elseif sub == "askhide" then

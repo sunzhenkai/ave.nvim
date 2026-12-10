@@ -3,6 +3,7 @@ local M = {}
 
 local st = require("ave.state")
 local ns = vim.api.nvim_create_namespace("ave_note")
+local hl_ns = vim.api.nvim_create_namespace("ave_tour_hl")
 
 M.list, M.idx, M.title = {}, 0, nil
 local pinned
@@ -36,10 +37,23 @@ local function pin(res, note)
   pinned = buf
 end
 
+local function resolve_target(target)
+  if type(target) == "string" and target:find(".", 1, true) then
+    for _, b in ipairs(M.list) do
+      if b.label == target then
+        return b.index
+      end
+    end
+    return nil
+  end
+  return tonumber(target) or M.idx
+end
+
 function M.goto(i)
-  i = tonumber(i) or M.idx
-  if i < 1 or i > #M.list then
-    return nil, ("block %s out of range 1..%d"):format(tostring(i), #M.list)
+  local raw = i
+  i = resolve_target(i)
+  if not i or i < 1 or i > #M.list then
+    return nil, ("block %s out of range 1..%d"):format(tostring(raw), #M.list)
   end
   local b = M.list[i]
   local res, err = require("ave.editor").open({
@@ -54,7 +68,7 @@ function M.goto(i)
   M.idx = i
   pin(res, b.note)
   M.sync()
-  return { index = i, total = #M.list, depth = b.depth or 0, file = res.file or b.file, line = res.line, note = b.note }
+  return { index = i, label = b.label, total = #M.list, depth = b.depth or 0, file = res.file or b.file, line = res.line, note = b.note }
 end
 
 -- 列表窗口（lopen 开的那个），没有就 nil
@@ -189,6 +203,19 @@ function M.child()
   return M.goto(c)
 end
 
+local function assign_labels(list)
+  local counters = {}
+  for i, b in ipairs(list) do
+    local d = b.depth or 0
+    b.index = i
+    counters[d + 1] = (counters[d + 1] or 0) + 1
+    for k = d + 2, #counters do
+      counters[k] = nil
+    end
+    b.label = table.concat(counters, ".", 1, d + 1)
+  end
+end
+
 -- append: agent 分几次给块时接着往后排，不从头开始
 function M.set(blocks, title, append)
   local list = append and M.active() and vim.deepcopy(M.list) or {}
@@ -223,6 +250,7 @@ function M.set(blocks, title, append)
   if #list == 0 then
     return nil, "blocks is empty"
   end
+  assign_labels(list)
   if append and M.active() then
     M.list = list
     M.title = M.title or title
@@ -260,33 +288,31 @@ function M.clear()
   return true
 end
 
-local NAME_W = 28
+local MAX_PATH_W = 36
 
--- 路径太长会把描述挤没：中间省略成 …，再按显示宽度补空格让所有行等宽
+-- 尾部短路径：优先保留首段目录与完整文件名，形如 code/…/file.go
 local function shortpath(rel)
-  local w = vim.fn.strdisplaywidth(rel)
-  if w > NAME_W then
-    local dir, base = rel:match("^(.*)/([^/]+)$")
-    local base_w = base and vim.fn.strdisplaywidth(base) or 0
-    if dir and base_w + 3 < NAME_W then
-      local prefix_w = NAME_W - base_w - 2
-      local prefix = vim.fn.strcharpart(dir, 0, prefix_w)
-      while vim.fn.strdisplaywidth(prefix) > prefix_w and #prefix > 0 do
-        prefix = vim.fn.strcharpart(prefix, 0, vim.fn.strchars(prefix) - 1)
-      end
-      rel = prefix .. "…/" .. base
-    else
-      local keep = NAME_W - 1
-      local total = vim.fn.strchars(rel)
-      local tail = vim.fn.strcharpart(rel, math.max(0, total - keep))
-      while vim.fn.strdisplaywidth(tail) > keep and #tail > 0 do
-        tail = vim.fn.strcharpart(tail, 1)
-      end
-      rel = "…" .. tail
-    end
-    w = vim.fn.strdisplaywidth(rel)
+  if vim.fn.strdisplaywidth(rel) <= MAX_PATH_W then
+    return rel
   end
-  return rel .. string.rep(" ", math.max(0, NAME_W - w))
+  local dir, base = rel:match("^(.*)/([^/]+)$")
+  if dir and base then
+    local head = dir:match("^([^/]+)")
+    if head and head ~= dir then
+      local compact = head .. "/…/" .. base
+      if vim.fn.strdisplaywidth(compact) <= MAX_PATH_W then
+        return compact
+      end
+    end
+    return "…/" .. base
+  end
+  local keep = MAX_PATH_W - 1
+  local total = vim.fn.strchars(rel)
+  local tail = vim.fn.strcharpart(rel, math.max(0, total - keep))
+  while vim.fn.strdisplaywidth(tail) > keep and #tail > 0 do
+    tail = vim.fn.strcharpart(tail, 1)
+  end
+  return "…" .. tail
 end
 
 local function line_range(it)
@@ -298,17 +324,10 @@ local function line_range(it)
   return tostring(lnum)
 end
 
--- 展示格式走 quickfixtextfunc：真实路径留给 loclist，行号范围放 |...| 内并定宽对齐，避免与正文重复
+-- 展示格式走 quickfixtextfunc：真实路径留给 loclist，展示为「缩进 + 层级编号 + 说明 + 尾部 path[x-y]」
 local function format_list(info)
   local root = st.root or vim.fn.getcwd()
   local list = vim.fn.getloclist(info.winid, { id = info.id, items = 1 }).items or {}
-  local line_w = 1
-  for _, it in ipairs(list) do
-    local w = #line_range(it)
-    if w > line_w then
-      line_w = w
-    end
-  end
   local out = {}
   for i = info.start_idx, info.end_idx do
     local it = list[i]
@@ -318,28 +337,64 @@ local function format_list(info)
         full = M.list[i].file
       end
       local rel = (full ~= "" and vim.fs.relpath(root, full)) or full
-      local rng = line_range(it)
-      out[#out + 1] = shortpath(rel) .. "|" .. string.rep(" ", line_w - #rng) .. rng .. "| " .. (it.text or "")
+      local suffix = shortpath(rel) .. "[" .. line_range(it) .. "]"
+      out[#out + 1] = (it.text or "") .. "  " .. suffix
     end
   end
   return out
 end
 
--- 列表行：filename 保留真实路径，▶ 标当前块，按 depth 树形缩进并标记可下钻节点
+-- 列表行：filename 保留真实路径，▶ 标当前块，每层严格缩进 2 空格并使用 n.m 层级编号
 function M.items()
   local items = {}
   for _, b in ipairs(M.list) do
-    local d = b.depth or 0
-    local indent = d > 0 and (string.rep("  ", d - 1) .. "└ ") or ""
-    local branch = has_children(b.index) and "▾ " or ""
+    local indent = string.rep("  ", b.depth or 0)
+    local label = b.label or tostring(b.index)
+    local note = (b.note or ""):gsub("\n", " ")
     items[#items + 1] = {
       filename = b.file,
       lnum = b.line,
       end_lnum = b.end_line,
-      text = (b.index == M.idx and "▶ " or "  ") .. indent .. branch .. ("[%d] "):format(b.index) .. (b.note or ""):gsub("\n", " "),
+      text = (b.index == M.idx and "▶ " or "  ") .. indent .. label .. (note ~= "" and ("  " .. note) or ""),
     }
   end
   return items
+end
+
+-- 无 | 分隔符时 qf 默认语法会把整行染成 qfFileName；改为轻量 extmark 分段着色
+local function highlight_list()
+  local qw = qf_win()
+  if not qw then
+    return
+  end
+  local qbuf = vim.api.nvim_win_get_buf(qw)
+  vim.bo[qbuf].syntax = ""
+  vim.api.nvim_buf_clear_namespace(qbuf, hl_ns, 0, -1)
+  local lines = vim.api.nvim_buf_get_lines(qbuf, 0, -1, false)
+  for idx, l in ipairs(lines) do
+    local row = idx - 1
+    local b = M.list[idx]
+    local col = 2
+    if l:sub(1, 3) == "▶" then
+      pcall(vim.api.nvim_buf_set_extmark, qbuf, hl_ns, row, 0, { end_row = row, end_col = 3, hl_group = "Special" })
+      col = 4
+    end
+    if b then
+      local label = b.label or tostring(b.index)
+      local lstart = col + (b.depth or 0) * 2
+      local lend = lstart + #label
+      if lend <= #l then
+        pcall(vim.api.nvim_buf_set_extmark, qbuf, hl_ns, row, lstart, { end_row = row, end_col = lend, hl_group = "Number" })
+      end
+    end
+    local s, e, path_part, rng_part = l:find("  ([^%s]+)(%[%d+%-?%d*%])%s*$")
+    if s and path_part and rng_part then
+      local pstart = s + 1
+      local pend = pstart + #path_part
+      pcall(vim.api.nvim_buf_set_extmark, qbuf, hl_ns, row, pstart, { end_row = row, end_col = pend, hl_group = "Directory" })
+      pcall(vim.api.nvim_buf_set_extmark, qbuf, hl_ns, row, pend, { end_row = row, end_col = e, hl_group = "LineNr" })
+    end
+  end
 end
 
 -- 列表窗口里的回车、双击、同层上下切换与父子跳转都由我们接住
@@ -435,6 +490,7 @@ function M.sync()
     })
   end)
   map_list_keys()
+  highlight_list()
   -- 列表选中行跟着当前块走（setloclist 会把 qf 光标弹回第一行）
   local qw = qf_win()
   if qw then
@@ -471,6 +527,7 @@ function M.show(opts)
     vim.api.nvim_set_current_win(work)
   end
   map_list_keys()
+  highlight_list()
   if qw then
     pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end

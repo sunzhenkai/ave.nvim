@@ -81,7 +81,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave full             " fullscreen the panel / leave fullscreen
 :Ave tour             " reopen the current tour's block list
 :Ave tour off         " clear the tour
-:Ave goto 3           " jump to tour block 3
+:Ave goto 3           " jump to tour block 3 (also accepts outline labels like :Ave goto 1.2)
 ```
 
 Default keys (installed by `setup()`, no `:Ave` needed first; override them in `setup()`):
