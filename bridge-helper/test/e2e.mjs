@@ -27,11 +27,18 @@ const transport = new StdioClientTransport({
 const client = new Client({ name: "ave-e2e", version: "0" });
 await client.connect(transport);
 const instructions = client.getInstructions() ?? "";
-check("instructions keep routine reads quiet", instructions.includes("Do not call editor_open during ordinary file reads"), instructions);
-check("instructions trigger open for locating code", instructions.includes("asks where a specific implementation lives"), instructions);
-check("instructions proactively trigger tour for flows", instructions.includes("Proactively call editor_tour once before delivering your answer"), instructions);
+check("instructions forbid proactive visible editor calls", instructions.includes("NEVER proactively or automatically call visible editor tools"), instructions);
+check("instructions keep ordinary code qa in chat", instructions.includes("asking how a logic/flow works or where something is implemented"), instructions);
+check("instructions gate editor_open on explicit request", instructions.includes("Call editor_open ONLY when the user explicitly asks to open, jump to, or locate code in ave or the editor"), instructions);
+check("instructions gate editor_tour on explicit request", instructions.includes("Call editor_tour ONLY when the user explicitly asks to send a flow/logic/call chain to ave or the editor"), instructions);
 check("instructions encourage hierarchical tour depth", instructions.includes("block.depth"), instructions);
 check("instructions honor explicit refusal", instructions.includes("Explicit prohibitions take precedence"), instructions);
+
+const { tools } = await client.listTools();
+const byName = Object.fromEntries(tools.map((t) => [t.name, t.description ?? ""]));
+check("editor_open description enforces explicit gate", byName.editor_open?.includes("ONLY when the user explicitly asks"), byName.editor_open);
+check("editor_tour description enforces explicit gate", byName.editor_tour?.includes("ONLY when the user explicitly asks to send a flow/logic to ave/the editor"), byName.editor_tour);
+check("editor_highlight description enforces explicit gate", byName.editor_highlight?.includes("ONLY when the user explicitly asks"), byName.editor_highlight);
 
 const call = async (name, args = {}) => {
   const res = await client.callTool({ name, arguments: args });

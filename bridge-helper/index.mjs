@@ -223,11 +223,12 @@ if (sub === "hook") {
     { name: "ave", version: "0.1.0" },
     {
       instructions: [
-        "This server is attached to the user's Neovim session. Do not call editor_open during ordinary file reads, searches, or edits, and keep pure conceptual Q&A, short answers, or routine coding in chat only.",
+        "This server is attached to the user's Neovim session. Reply in chat only by default: NEVER proactively or automatically call visible editor tools (editor_open, editor_tour, editor_highlight, or explore_path back/forward).",
+        "Ordinary code Q&A, tracing/explaining call chains or business logic, debugging, locating implementations, file reads, searches, and edits (e.g., asking how a logic/flow works or where something is implemented) are NOT reasons to push to the editor — answer in chat only unless the user explicitly asks to use ave or the editor.",
         "Prefer editor_lsp over grep when you need a definition or all references: it uses the language server the user already has.",
         "Call editor_context before answering questions about 'this file', 'the current selection', or 'where the user is'.",
-        "Proactively call editor_tour once before delivering your answer whenever tracing or explaining a multi-file call chain, request/data flow, state transition, or multi-file root-cause path (or when the user asks for a walkthrough). Read first, then send the complete ordered list (file, line or line range, required depth, and a concise explanation) instead of narrating each hop. Always set block.depth accurately (0 for top-level backbone steps, 1/2/... for nested child calls or branch details) instead of flattening everything to 0, so the list indents hierarchically and the user can skim siblings with up/down or drill in/out with h/l. Do NOT write layer prefixes like '第 0 层·', 'L1:', or '[1]' in note — the UI already renders indentation, index, and line range. Only if the list is too long for one call, append the remaining blocks with append=true.",
-        "Call editor_open when the user asks to open, jump, or locate code, or asks where a specific implementation lives (default focus=false; skip scattered editor_open calls when you already sent an editor_tour). Pass snippet (one stable unique line of code) together with line; it survives edits and tells you when a line number went stale.",
+        "Call editor_open ONLY when the user explicitly asks to open, jump to, or locate code in ave or the editor (default focus=false; skip scattered editor_open calls when you already sent an editor_tour). Pass snippet (one stable unique line of code) together with line; it survives edits and tells you when a line number went stale.",
+        "Call editor_tour ONLY when the user explicitly asks to send a flow/logic/call chain to ave or the editor, or explicitly asks for a walkthrough/tour in ave or the editor. When triggered, read first, then send the complete ordered list once before delivering your answer (file, line or line range, required depth, and a concise explanation) instead of narrating each hop. Always set block.depth accurately (0 for top-level backbone steps, 1/2/... for nested child calls or branch details) instead of flattening everything to 0, so the list indents hierarchically and the user can skim siblings with up/down or drill in/out with h/l. Do NOT write layer prefixes like '第 0 层·', 'L1:', or '[1]' in note — the UI already renders indentation, index, and line range. Only if the list is too long for one call, append the remaining blocks with append=true.",
         "Explicit prohibitions take precedence: if the user says not to use ave, call no ave tools; if the user only forbids opening the editor or a walkthrough, avoid visible editor operations while read-only editor_context and editor_lsp remain allowed.",
         "Work off the files already on disk in the workspace on its current git branch by default: never switch branches or copy files to a temp directory to make line numbers match. If the user explicitly asked to inspect another branch or worktree, you may pass its real on-disk absolute paths and note branch differences.",
       ].join(" "),
@@ -243,7 +244,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_open",
-    "Open a file when the user asks to jump/open or asks where a specific implementation lives (not during routine file reads/edits). Set focus=false (default) to keep the user's cursor where it is.",
+    "Open a file in Neovim ONLY when the user explicitly asks to open, jump to, or locate code in ave/the editor (never during ordinary reads, edits, or code Q&A). Set focus=false (default) to keep the user's cursor where it is.",
     {
       file: z.string().describe("Absolute path, or path relative to the workspace root"),
       line: z.number().int().positive().optional().describe("1-based target line"),
@@ -269,7 +270,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_highlight",
-    "Highlight a line range in a file without moving the cursor.",
+    "Highlight a line range in a file without moving the cursor. Call ONLY when the user explicitly asks to highlight/mark code in ave/the editor.",
     {
       file: z.string().optional().describe("Defaults to the current buffer's file"),
       start_line: z.number().int().positive(),
@@ -282,7 +283,7 @@ if (sub === "hook") {
 
   server.tool(
     "explore_path",
-    "Shared exploration path: every file you opened is one hop. mode=list returns the hops; back/forward move the user along them.",
+    "Shared exploration path: every file you opened is one hop. mode=list returns the hops (read-only); back/forward move the user along them (call back/forward ONLY when explicitly asked to navigate in ave/the editor).",
     {
       mode: z
         .enum(["list", "back", "forward"])
@@ -294,7 +295,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_tour",
-    "Push an ordered hierarchical multi-file walkthrough (tree-indented loclist of blocks plus explanations pinned above the code). Call once before answering when tracing/explaining a multi-file call chain, request/data flow, or when a walkthrough is requested. Set depth on every block (0=top-level, 1/2/...=nested child steps) so the UI indents by level and supports sibling/parent/child navigation; never prefix note with '第 N 层·' or line numbers.",
+    "Push an ordered hierarchical multi-file walkthrough (tree-indented loclist of blocks plus explanations pinned above the code). Call ONLY when the user explicitly asks to send a flow/logic to ave/the editor or requests a walkthrough/tour in ave/the editor — NEVER call proactively for ordinary code explanation or Q&A. Set depth on every block (0=top-level, 1/2/...=nested child steps) so the UI indents by level and supports sibling/parent/child navigation; never prefix note with '第 N 层·' or line numbers.",
     {
       title: z.string().optional().describe("Short name of the flow, e.g. '下单校验链路'"),
       append: z

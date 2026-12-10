@@ -13,8 +13,8 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 `0.1.0`: layout + terminal + bridge + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`, with adapters for `claude` / `codex` / `pi` / `agy` / `cursor-agent` / `omp` / `opencode`.
 
 - The exploration path stack works and is persisted per workspace (`stdpath("state")/ave/path-<hash>.json`), so it survives an nvim restart.
-- Intent-driven editor integration: routine file reads and edits never hijack the editor; tracing a multi-file call chain or flow proactively pushes a guided tour before answering, and locating a specific implementation opens it; explicit requests not to use ave or operate the editor take precedence.
-- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level (stepping out to the adjacent outer level at the first/last sibling), `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
+- Explicit-trigger editor integration: replies stay in chat by default — routine file reads, edits, code explanations, and flow analysis never push to the editor; visible editor actions (`editor_open` / `editor_tour`) run only when the user explicitly asks to open in ave/the editor or send a flow/logic to ave/the editor; explicit refusals take precedence.
+- Guided tour: when the user explicitly asks to send a flow/logic to ave/the editor or requests a walkthrough, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level (stepping out to the adjacent outer level at the first/last sibling), `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
 - All agents operate the editor only through explicit tool calls; agents using user-level config need `:Ave install <name>` once (`pi` / `agy` / `cursor-agent` / `omp` / `opencode`).
 
 ## Install
@@ -116,7 +116,7 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 
 Tour and path are two different things: the path records explicit `editor_open` jumps, while the tour is a linear script the agent pushes once when needed. While a tour is active, `<leader>a[` / `<leader>a]` walk the tour; otherwise they walk the path.
 
-Tracing a multi-file call chain, request/data flow, or root-cause path proactively pushes an `editor_tour` before the final reply; asking where a specific implementation lives or to open/jump triggers `editor_open`. Routine coding, commands, and conceptual Q&A stay in chat; explicit requests not to use ave or operate the editor take precedence.
+By default, replies stay in chat: ordinary code explanations, call-chain analysis, implementation lookups, routine coding, and commands do not touch the editor. `editor_open` runs only when the user explicitly asks to open or jump in ave/the editor, and `editor_tour` runs only when the user explicitly asks to send a flow/logic to ave/the editor or requests a walkthrough; read-only `editor_context` and `editor_lsp` remain available on demand, and explicit requests not to use ave or operate the editor take precedence.
 
 The agent side needs no manual setup: `ave` registers its MCP server the way each agent expects (see [docs/agents.md](docs/agents.md)).
 

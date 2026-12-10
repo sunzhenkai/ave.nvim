@@ -15,8 +15,8 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 `0.1.0`：布局 + 终端 + 桥 + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`，支持 `claude` / `codex` / `pi` / `agy` / `cursor-agent` / `omp` / `opencode`。
 
 - 探索路径栈可用，按工作区落盘（`stdpath("state")/ave/path-<hash>.json`），重开 nvim 能接着走。
-- 编辑器联动按意图智能触发：调研和改代码过程中的普通读写不自动跳编辑器；梳理跨文件调用链/流程时交付前主动推送导览，定位单个实现时主动跳转；明确禁止 ave 或编辑器操作时优先遵守。
-- 业务导览（tour）：梳理跨文件流程或需要走读时，Agent 一次给出排好序的跳转块（文件 + 行范围 + 解释），支持按 `depth` 缩进表达多层嵌套逻辑；上下默认同层级跳转（到当前层级首尾时自动切出到外层相邻节点），`h` / `l` 进出父子节点，`3<leader>ag` 直达第 3 块。
+- 编辑器联动按显式指令触发：默认只在聊天中回答，普通读写、代码逻辑解释与调用链分析不自动推送编辑器；仅当用户明确要求用 ave/编辑器打开或把流程/逻辑发送到 ave/编辑器时触发 `editor_open` / `editor_tour`；明确禁止 ave 或编辑器操作时优先遵守。
+- 业务导览（tour）：用户明确要求把流程/逻辑发送到 ave/编辑器或做走读时，Agent 一次给出排好序的跳转块（文件 + 行范围 + 解释），支持按 `depth` 缩进表达多层嵌套逻辑；上下默认同层级跳转（到当前层级首尾时自动切出到外层相邻节点），`h` / `l` 进出父子节点，`3<leader>ag` 直达第 3 块。
 - 所有 Agent 都只通过主动工具调用操作编辑器；使用用户级配置的 Agent 需先执行一次 `:Ave install <name>`（`pi` / `agy` / `cursor-agent` / `omp` / `opencode`）。
 
 ## 安装
@@ -121,9 +121,9 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 导览（tour）和探索路径（path）是两件事：path 是 `editor_open` 主动跳转压栈的历史，
 tour 是 Agent 按需一次性推送的线性脚本。导览激活时 `<leader>a[` / `<leader>a]` 走导览，否则走路径。
 
-梳理跨文件调用链、请求/数据流或排查多处关联路径时，Agent 读完后会在交付前主动推送 `editor_tour`；
-查单个实现位置或要求打开/跳转时触发 `editor_open`。普通改代码、跑命令和纯概念问答只在聊天中回答；
-明确要求不要使用 ave 或不操作编辑器时优先遵守。
+默认只在聊天中回答，普通代码解释、调用链分析、查实现位置、改代码与跑命令不自动操作编辑器；
+仅当用户明确要求用 ave/编辑器打开或跳转时触发 `editor_open`，明确要求把流程/逻辑发送到 ave/编辑器或做走读时触发 `editor_tour`；
+只读的 `editor_context` / `editor_lsp` 仍可按需调用；明确要求不要使用 ave 或不操作编辑器时优先遵守。
 
 Agent 侧无需手动配置，`ave` 会按 Agent 自己的方式注册 MCP server（见 [docs/agents.md](docs/agents.md)）。
 

@@ -81,7 +81,7 @@ ex.reset()
 check("load restores", ex.load() and #ex.stack == saved, #ex.stack .. "/" .. saved)
 check("load keeps index", ex.idx <= #ex.stack)
 
--- agent 适配：过程读写不乱跳，流程梳理主动推 tour，明确禁止优先
+-- agent 适配：默认仅聊天回复，显式要求用 ave/编辑器打开或发送流程/逻辑时再触发，明确禁止优先
 do
   local cfg = require("ave.config").get()
   local sess = { id = "t", root = vim.fn.getcwd(), socket = "/tmp/x.sock" }
@@ -90,9 +90,11 @@ do
   check("claude loads mcp config", joined:find("--mcp%-config") ~= nil)
   check("claude carries directive", joined:find("--append%-system%-prompt") ~= nil)
   check("claude directive names tour", joined:find("editor_tour") ~= nil)
-  check("claude loads deferred tools on scene match", joined:find("先用 ToolSearch 加载对应 ave 工具", 1, true) ~= nil, joined)
-  check("directive keeps routine reads quiet", joined:find("普通文件读写不要自动调用 editor_open", 1, true) ~= nil, joined)
-  check("directive proactively triggers tour for flows", joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil, joined)
+  check("claude loads deferred tools only on explicit request or readonly", joined:find("仅在用户明确要求用 ave/编辑器打开或发送流程/逻辑到 ave/编辑器", 1, true) ~= nil and joined:find("才先用 ToolSearch 加载对应 ave 工具再调用", 1, true) ~= nil, joined)
+  check("directive defaults to chat only", joined:find("默认只在聊天中回答，禁止主动或自动执行可见编辑器操作", 1, true) ~= nil, joined)
+  check("directive keeps ordinary logic qa in chat", joined:find("只要用户没有明确要求通过 ave 或编辑器打开、展示或推送，一律只在聊天中回复", 1, true) ~= nil, joined)
+  check("directive gates editor_open on explicit request", joined:find("仅当用户明确要求使用 ave 或编辑器打开、跳转、定位或高亮代码时，才调用 editor_open", 1, true) ~= nil, joined)
+  check("directive gates editor_tour on explicit request", joined:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil, joined)
   check("directive encourages hierarchical depth", joined:find("depth", 1, true) ~= nil and joined:find("逐层缩进", 1, true) ~= nil, joined)
   check("directive forbids layer prefix in note", joined:find("不要在 note 开头写第 0 层", 1, true) ~= nil, joined)
   check("directive has no ascii quotes for codex toml", require("ave.agent.adapters").directive:find('"', 1, true) == nil)
@@ -104,11 +106,11 @@ do
 
   local cs = require("ave.agent.adapters.codex").spec({ id = "t", root = "/tmp", socket = "/tmp/x.sock" }, cfg)
   local cj = table.concat(cs.cmd, " ")
-  check("codex carries directive", cj:find("developer_instructions") ~= nil and cj:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
+  check("codex carries directive", cj:find("developer_instructions") ~= nil and cj:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil)
 
   local ps = require("ave.agent.adapters.pi").spec({ id = "t", root = "/tmp", socket = "/tmp/x.sock" }, cfg)
   local pj = table.concat(ps.cmd, " ")
-  check("pi carries directive", pj:find("append%-system%-prompt") ~= nil and pj:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
+  check("pi carries directive", pj:find("append%-system%-prompt") ~= nil and pj:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil)
 end
 
 -- 新增 4 个 agent 适配（agy / cursor-agent / omp / opencode）：隔离 HOME 测 install + spec + 不破坏已有配置
@@ -141,6 +143,8 @@ do
   local agy = adapters.get("agy")
   local agy_dir, aerr = agy.install(cfg)
   check("agy install writes plugin dir", agy_dir ~= nil and vim.fn.filereadable(agy_dir .. "/plugin.json") == 1 and vim.fn.filereadable(agy_dir .. "/mcp_config.json") == 1 and vim.fn.filereadable(agy_dir .. "/rules/AGENTS.md") == 1, aerr)
+  local agy_rule = table.concat(vim.fn.readfile(agy_dir .. "/rules/AGENTS.md"), "\n")
+  check("agy rule carries explicit trigger gate", agy_rule:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil)
   local agy_spec = agy.spec(sess, cfg)
   check("agy spec runs agy", agy_spec and agy_spec.cmd[1] == "agy")
   if vim.fn.executable("agy") == 1 then
@@ -154,6 +158,8 @@ do
   local cur_cfg = adapters.read_json(cur_path)
   check("cursor-agent install preserves existing mcp", cur_cfg and cur_cfg.mcpServers.keep ~= nil and cur_cfg.mcpServers.ave ~= nil, cerr)
   check("cursor-agent install writes rule", vim.fn.filereadable(tmp_home .. "/.cursor/rules/ave.mdc") == 1)
+  local cur_rule = table.concat(vim.fn.readfile(tmp_home .. "/.cursor/rules/ave.mdc"), "\n")
+  check("cursor-agent rule carries explicit trigger gate", cur_rule:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil)
   local cur_spec = cur.spec(sess, cfg)
   check("cursor-agent spec appends --approve-mcps", cur_spec and table.concat(cur_spec.cmd, " "):find("--approve-mcps", 1, true) ~= nil)
   local cur_cfg2 = vim.deepcopy(cfg)
@@ -169,7 +175,7 @@ do
   check("omp install preserves existing mcp", omp_cfg and omp_cfg.mcpServers.keep ~= nil and omp_cfg.mcpServers.ave ~= nil, oerr)
   local omp_spec = omp.spec(sess, cfg)
   local omp_joined = omp_spec and table.concat(omp_spec.cmd, " ") or ""
-  check("omp spec carries directive", omp_joined:find("--append-system-prompt", 1, true) ~= nil and omp_joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
+  check("omp spec carries directive", omp_joined:find("--append-system-prompt", 1, true) ~= nil and omp_joined:find("仅当用户明确要求把流程、调用链或逻辑发送到 ave 或编辑器", 1, true) ~= nil)
 
   -- opencode
   local oc = adapters.get("opencode")

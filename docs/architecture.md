@@ -87,14 +87,15 @@ pyright 有个坑：nvim 0.12 + pyright 1.1.401 下 `initialize`/`initialized`/`
 发起 `textDocument/diagnostic` 后再无响应，之后所有请求（包括 `buf_request` 发出的）全部超时。
 所以测试用 clangd 做 LSP 端到端，不在项目里做绕过。
 
-## 主动触发
+## 显式触发
 
-所有可见编辑器操作都由 Agent 主动调用 MCP 工具产生；普通 `Read` / `Edit` / `Write` 不注册
+所有可见编辑器操作都由 Agent 调用 MCP 工具产生；普通 `Read` / `Edit` / `Write` 不注册
 被动跟随 hook，也不会自动发 `editor.open`。
 
-触发边界随各 Agent 的高优先级提示词和 MCP instructions 同步注入：过程性文件读写、普通编码和纯概念问答
-不自动操作编辑器；梳理跨文件调用链、请求/数据流、状态流转或多文件排查路径时，读完后在交付前主动推送
-`editor_tour`；查询单个关键实现或要求打开/跳转时调用 `editor_open`。
+触发门禁随各 Agent 的高优先级提示词和 MCP instructions 同步注入：默认只在聊天中回答，
+过程性文件读写、普通编码、代码逻辑问答、调用链分析与查找实现位置不自动操作编辑器；仅在用户明确要求
+使用 ave/编辑器打开或跳转时调用 `editor_open`，明确要求把流程/逻辑发送到 ave/编辑器或做走读时
+调用一次 `editor_tour`。只读的 `editor_context` / `editor_lsp` 仍可按需调用；
 用户明确禁止使用 ave 或可见编辑器操作时，禁止规则优先。
 
 ## 全屏

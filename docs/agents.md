@@ -23,8 +23,8 @@
 
 启动命令加 `--mcp-config <该文件> --strict-mcp-config`，避免和其他来源的 MCP 混在一起。
 
-不写 `settings.json`，也不注册 `PostToolUse` hook。普通文件读写只服务于 Agent 自己的任务，
-不会自动让编辑器跳转；需要展示时由 Agent 主动调用 `editor_open` 或 `editor_tour`。
+不写 `settings.json`，也不注册 `PostToolUse` hook。普通文件读写与代码问答只服务于 Agent 自己的任务，
+不会自动让编辑器跳转；仅在用户明确要求通过 ave/编辑器打开或发送流程/逻辑时，由 Agent 调用 `editor_open` 或 `editor_tour`。
 
 ## codex
 
@@ -45,7 +45,7 @@ codex -c ... exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandb
 实测 `editor_context` 调用成功，回包是工作区根。stdio 握手时 codex 会打一条
 `rmcp::transport::worker ... Unexpected content type` 的 ERROR，但工具调用正常，可忽略。
 
-codex 不注册 hook；需要展示时由 Agent 主动调用 `editor_open` 或 `editor_tour`。
+codex 不注册 hook；仅在用户明确要求通过 ave/编辑器打开或发送流程/逻辑时，由 Agent 调用 `editor_open` 或 `editor_tour`。
 
 ## pi
 
@@ -88,11 +88,12 @@ tool_search tool`，工具对模型不可见。项目级 `.pi/mcp.json` 需要�
 同时 user skill（如 `code-explore`）的输出模板可能覆盖 MCP `instructions`，所以触发边界不能只写在
 工具描述里。
 
-三个 adapter 都注入 `lua/ave/agent/adapters/init.lua` 的 `M.directive`：调研、搜索和改代码过程中的普通读写
-不自动调用 `editor_open`，纯概念问答和简短结论只在聊天中回答；梳理跨文件调用链、请求/数据流或排查多处
-关联路径时，读完后在交付前主动一次性调用 `editor_tour`；查询单个实现或明确要求打开/跳转时调用
-`editor_open`；用户明确禁止时优先遵守。
+各 adapter 通过 `lua/ave/agent/adapters/init.lua` 的 `M.directive`（以及用户级规则用的 `M.rule_directive`）注入一致的显式触发门禁：
+默认只在聊天中回答，禁止主动或自动执行 `editor_open`、`editor_tour`、`editor_highlight` 等可见操作，普通读写、代码逻辑问答、
+调用链分析和查找实现位置一律不自动推送编辑器；仅当用户明确要求使用 ave/编辑器打开或跳转时调用 `editor_open`，
+明确要求把流程/逻辑发送到 ave/编辑器或要求走读/tour 时调用一次 `editor_tour`；只读的 `editor_context` 和 `editor_lsp` 仍可按需使用；
+用户明确禁止时优先遵守。
 
-claude 额外通过 `--append-system-prompt` 指明：命中需要联动编辑器的场景（梳理跨文件流程、定位实现、
-读取当前上下文或 LSP）时先用 `ToolSearch` 加载对应 ave 工具再调用，普通读写和纯文字问答不加载。
-codex 使用 `-c 'developer_instructions="…"'`，pi 使用 `--append-system-prompt`；三者的触发规则保持一致。
+claude 额外通过 `--append-system-prompt` 指明：仅在用户明确要求用 ave/编辑器打开或发送流程/逻辑到 ave/编辑器，
+或确需读取当前上下文 / LSP 时，才先用 `ToolSearch` 加载对应 ave 工具再调用；常规代码问答、流程解释、逻辑分析与普通读写一律不加载。
+codex 使用 `-c 'developer_instructions="…"'`，pi 与 omp 使用 `--append-system-prompt`，agy 与 cursor-agent 写入用户级规则文件；触发门禁保持一致。
