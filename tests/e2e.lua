@@ -94,6 +94,7 @@ do
   check("directive keeps routine reads quiet", joined:find("普通文件读写不要自动调用 editor_open", 1, true) ~= nil, joined)
   check("directive proactively triggers tour for flows", joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil, joined)
   check("directive encourages hierarchical depth", joined:find("depth", 1, true) ~= nil and joined:find("逐层缩进", 1, true) ~= nil, joined)
+  check("directive forbids layer prefix in note", joined:find("不要在 note 开头写第 0 层", 1, true) ~= nil, joined)
   check("directive has no ascii quotes for codex toml", require("ave.agent.adapters").directive:find('"', 1, true) == nil)
   check("directive honors explicit refusal", joined:find("明确禁止优先", 1, true) ~= nil, joined)
   check("claude disables passive follow", sess.settings == nil and joined:find("--settings", 1, true) == nil, joined)
@@ -347,6 +348,9 @@ do
   check("tour list double-click mapped", qf ~= 0 and qf_maps["<2-LeftMouse>"] == true)
   check("tour list j/k mapped", qf ~= 0 and qf_maps["j"] == true and qf_maps["k"] == true and qf_maps["<Down>"] == true and qf_maps["<Up>"] == true)
   check("tour list h/l mapped", qf ~= 0 and qf_maps["h"] == true and qf_maps["l"] == true and qf_maps["<Left>"] == true and qf_maps["<Right>"] == true)
+  check("tour list does not steal space leader", qf ~= 0 and qf_maps[" "] == nil and qf_maps["<Space>"] == nil)
+  check("tour list enables line wrap", qf ~= 0 and vim.wo[qf].wrap == true and vim.wo[qf].linebreak == true)
+  check("tour text drops duplicate L-range", built[1].text:find("L5", 1, true) == nil, built[1].text)
   check("tour enter jumps and marks", qf ~= 0 and vim.api.nvim_win_call(qf, function() return T.enter(2) end) ~= nil and T.idx == 2)
   check("tour enter opens real long path", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(T.win)) == long_file)
   check("tour loclist idx follows highlight", vim.fn.getloclist(T.win, { idx = 0 }).idx == 2, vim.fn.getloclist(T.win, { idx = 0 }).idx)
@@ -390,23 +394,39 @@ do
   pcall(vim.fn.delete, "/tmp/ave-tour-very-long-directory-segment-test", "rf")
 end
 
--- 多层级缩进导览：depth 规范化、同层上下跳、h/l 进出父子节点
+-- 多层级缩进导览：depth 规范化、树形缩进、定宽行号列、同层上下跳、h/l 进出父子节点、:Ave path 回退导览
 do
   local hr = T.set({
-    { file = "lua/ave/init.lua", line = 1, depth = 0, note = "1 主流程" },
-    { file = "lua/ave/config.lua", line = 3, depth = 1, note = "1.1 子步骤A" },
-    { file = "lua/ave/state.lua", line = 1, depth = 5, note = "1.1.1 跳级规范化到 depth=2" },
-    { file = "lua/ave/config.lua", line = 23, depth = 1, note = "1.2 子步骤B" },
-    { file = "lua/ave/ui/layout.lua", line = 1, depth = 0, note = "2 主流程下一步" },
-    { file = "lua/ave/editor/init.lua", line = 1, depth = 1, note = "2.1 子步骤" },
+    { file = "lua/ave/init.lua", line = 1, end_line = 12, depth = 0, note = "主流程" },
+    { file = "lua/ave/config.lua", line = 3, end_line = 20, level = 1, note = "子步骤A" },
+    { file = "lua/ave/state.lua", line = 1, depth = 5, note = "跳级规范化到 depth=2" },
+    { file = "lua/ave/config.lua", line = 23, depth = 1, note = "子步骤B" },
+    { file = "lua/ave/ui/layout.lua", line = 105, end_line = 146, depth = 0, note = "主流程下一步" },
+    { file = "lua/ave/editor/init.lua", line = 1, depth = 1, note = "子步骤" },
   }, "层级导览")
   check("hierarchy tour set", hr and hr.count == 6 and T.idx == 1)
+  check("hierarchy accepts level alias", T.list[2].depth == 1, T.list[2].depth)
   check("hierarchy clamps skipped depth", T.list[3].depth == 2, T.list[3].depth)
 
   local hitems = T.items()
   check("hierarchy marks branch node", hitems[1].text:find("▾ %[1%]") ~= nil, hitems[1].text)
-  check("hierarchy indents child", hitems[2].text:match("^  %s%s▾ %[2%]") ~= nil, hitems[2].text)
-  check("hierarchy indents grandchild", hitems[3].text:match("^  %s%s%s%s%[3%]") ~= nil, hitems[3].text)
+  check("hierarchy indents child with tree branch", hitems[2].text:find("└ ▾ %[2%]") ~= nil, hitems[2].text)
+  check("hierarchy indents grandchild deeper", hitems[3].text:find("  └ %[3%]") ~= nil, hitems[3].text)
+
+  -- 行号范围放 |...| 内并定宽对齐，确保右侧缩进笔直
+  local hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
+  if hqf ~= 0 then
+    local hlines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(hqf), 0, -1, false)
+    local sep_cols = {}
+    for _, l in ipairs(hlines) do
+      local prefix = l:match("^([^|]*|[^|]*)|")
+      if prefix then
+        sep_cols[vim.fn.strdisplaywidth(prefix)] = true
+      end
+    end
+    check("hierarchy line-range column aligned", vim.tbl_count(sep_cols) == 1, vim.inspect(hlines))
+    check("hierarchy renders end_line range in column", hlines[5] and hlines[5]:find("|105-146|", 1, true) ~= nil, hlines[5])
+  end
 
   -- 同层上下跳：从 [1] 跳过子树 [2,3,4] 直达 [5]，再回 [1]
   check("hierarchy step skips subtree", T.step(1) and T.idx == 5, T.idx)
@@ -426,8 +446,14 @@ do
   check("hierarchy sibling prev stops at parent boundary", select(2, T.step(-1)) == "already at the first sibling")
   check("hierarchy parent returns to root", T.parent() and T.idx == 1, T.idx)
 
+  -- :Ave path（<leader>ap）在导览激活时重开导览列表并聚焦列表窗口
+  pcall(vim.cmd, "lclose")
+  require("ave").dispatch({ "path" })
+  hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
+  check("path dispatch reopens active tour list", hqf ~= 0 and vim.api.nvim_get_current_win() == hqf)
+  check("reopened tour list enables wrap", hqf ~= 0 and vim.wo[hqf].wrap == true)
+
   -- 列表窗口内 j/k/h/l 直接跳转并保持焦点在列表窗口
-  local hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
   if hqf ~= 0 then
     vim.api.nvim_set_current_win(hqf)
     check("hierarchy list j skips subtree", T.move(1) and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
@@ -456,6 +482,7 @@ do
   end
   check("path list keys mapped", pmaps["j"] and pmaps["k"] and pmaps["<CR>"] and pmaps["<2-LeftMouse>"])
   check("path list clears tour h/l keys", not pmaps["h"] and not pmaps["l"])
+  check("path list enables line wrap", vim.wo[pqf].wrap == true and vim.wo[pqf].linebreak == true)
   local pnext = ex.move(1)
   check("path list j jumps and keeps focus", pnext and ex.idx == 2 and vim.api.nvim_get_current_win() == pqf)
   check("path list j updates code window", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(ex.win)), ":t") == "state.lua")

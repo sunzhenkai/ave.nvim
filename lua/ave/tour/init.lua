@@ -207,7 +207,7 @@ function M.set(blocks, title, append)
       goto continue
     end
     seen[key] = true
-    local raw_depth = math.max(0, math.floor(tonumber(b.depth) or 0))
+    local raw_depth = math.max(0, math.floor(tonumber(b.depth) or tonumber(b.level) or tonumber(b.indent) or 0))
     local depth = (#list == 0) and 0 or math.min(raw_depth, prev_depth + 1)
     prev_depth = depth
     list[#list + 1] = {
@@ -260,7 +260,7 @@ function M.clear()
   return true
 end
 
-local NAME_W = 34
+local NAME_W = 28
 
 -- 路径太长会把描述挤没：中间省略成 …，再按显示宽度补空格让所有行等宽
 local function shortpath(rel)
@@ -289,10 +289,26 @@ local function shortpath(rel)
   return rel .. string.rep(" ", math.max(0, NAME_W - w))
 end
 
--- 展示格式走 quickfixtextfunc，避免把省略号/尾空格塞进 filename 制造假路径 buffer
+local function line_range(it)
+  local lnum = tonumber(it.lnum) or 0
+  local end_lnum = tonumber(it.end_lnum) or 0
+  if end_lnum > lnum then
+    return ("%d-%d"):format(lnum, end_lnum)
+  end
+  return tostring(lnum)
+end
+
+-- 展示格式走 quickfixtextfunc：真实路径留给 loclist，行号范围放 |...| 内并定宽对齐，避免与正文重复
 local function format_list(info)
   local root = st.root or vim.fn.getcwd()
   local list = vim.fn.getloclist(info.winid, { id = info.id, items = 1 }).items or {}
+  local line_w = 1
+  for _, it in ipairs(list) do
+    local w = #line_range(it)
+    if w > line_w then
+      line_w = w
+    end
+  end
   local out = {}
   for i = info.start_idx, info.end_idx do
     local it = list[i]
@@ -302,30 +318,38 @@ local function format_list(info)
         full = M.list[i].file
       end
       local rel = (full ~= "" and vim.fs.relpath(root, full)) or full
-      out[#out + 1] = shortpath(rel) .. "|" .. tostring(it.lnum or 0) .. "| " .. (it.text or "")
+      local rng = line_range(it)
+      out[#out + 1] = shortpath(rel) .. "|" .. string.rep(" ", line_w - #rng) .. rng .. "| " .. (it.text or "")
     end
   end
   return out
 end
 
--- 列表行：filename 保留真实路径，▶ 标当前块，按 depth 缩进并标记可下钻节点
+-- 列表行：filename 保留真实路径，▶ 标当前块，按 depth 树形缩进并标记可下钻节点
 function M.items()
   local items = {}
   for _, b in ipairs(M.list) do
-    local where = ("[%d] L%d"):format(b.index, b.line)
-    if b.end_line and b.end_line > b.line then
-      where = where .. ("-%d"):format(b.end_line)
-    end
-    local indent = string.rep("  ", b.depth or 0)
+    local d = b.depth or 0
+    local indent = d > 0 and (string.rep("  ", d - 1) .. "└ ") or ""
     local branch = has_children(b.index) and "▾ " or ""
     items[#items + 1] = {
       filename = b.file,
       lnum = b.line,
       end_lnum = b.end_line,
-      text = (b.index == M.idx and "▶ " or "  ") .. indent .. branch .. where .. "  " .. (b.note or ""):gsub("\n", " "),
+      text = (b.index == M.idx and "▶ " or "  ") .. indent .. branch .. ("[%d] "):format(b.index) .. (b.note or ""):gsub("\n", " "),
     }
   end
   return items
+end
+
+-- 列表窗口开启自动折行，避免在全局 nowrap 配置（如 LazyVim）下长说明被右侧截断
+local function style_list_win(qw)
+  if not (qw and vim.api.nvim_win_is_valid(qw)) then
+    return
+  end
+  vim.wo[qw].wrap = true
+  vim.wo[qw].linebreak = true
+  vim.wo[qw].breakindent = true
 end
 
 -- 列表窗口里的回车、双击、同层上下切换与父子跳转都由我们接住
@@ -424,11 +448,12 @@ function M.sync()
   -- 列表选中行跟着当前块走（setloclist 会把 qf 光标弹回第一行）
   local qw = qf_win()
   if qw then
+    style_list_win(qw)
     pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end
 end
 
-function M.show()
+function M.show(opts)
   if not M.active() then
     return nil, "no tour"
   end
@@ -449,11 +474,16 @@ function M.show()
     })
     vim.cmd("lopen")
   end)
-  -- lopen 会把焦点拽到列表里；焦点还给代码窗口，列表只作参考
-  vim.api.nvim_set_current_win(work)
-  map_list_keys()
   local qw = qf_win()
+  -- 自动推送时焦点还给代码窗口；用户显式重开列表时把焦点放到列表内方便直接浏览
+  if opts and opts.focus and qw then
+    vim.api.nvim_set_current_win(qw)
+  else
+    vim.api.nvim_set_current_win(work)
+  end
+  map_list_keys()
   if qw then
+    style_list_win(qw)
     pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end
   return { count = #items, index = M.idx }

@@ -138,6 +138,15 @@ local function map_list_keys()
   end
 end
 
+local function style_list_win(qw)
+  if not (qw and vim.api.nvim_win_is_valid(qw)) then
+    return
+  end
+  vim.wo[qw].wrap = true
+  vim.wo[qw].linebreak = true
+  vim.wo[qw].breakindent = true
+end
+
 function M.sync()
   local win = M.win
   if not (win and vim.api.nvim_win_is_valid(win)) then
@@ -156,8 +165,11 @@ function M.sync()
   end)
   map_list_keys()
   local qw = qf_win()
-  if qw and M.idx >= 1 and M.idx <= #M.stack then
-    pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
+  if qw then
+    style_list_win(qw)
+    if M.idx >= 1 and M.idx <= #M.stack then
+      pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
+    end
   end
 end
 
@@ -239,6 +251,7 @@ function M.loclist()
   local qw = qf_win()
   if qw then
     vim.api.nvim_set_current_win(qw)
+    style_list_win(qw)
     if M.idx >= 1 and M.idx <= #M.stack then
       pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
     end

@@ -72,7 +72,7 @@ check("tour installs blocks", tour.json?.count === 2 && tour.json?.current?.inde
 
 const appended = await call("editor_tour", {
   append: true,
-  blocks: [{ file: "lua/ave/init.lua", line: 3, note: "追加块" }],
+  blocks: [{ file: "lua/ave/init.lua", line: 3, depth: 0, note: "追加块" }],
 });
 check("tour appends blocks via MCP", appended.json?.count === 3 && appended.json?.current?.index === 1, appended.json ?? appended.text);
 

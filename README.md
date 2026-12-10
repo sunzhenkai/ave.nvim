@@ -77,7 +77,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave forward          " 前进一步（导览激活时为同层级下一块）
 :Ave parent           " 导览回到父节点
 :Ave child            " 导览进入第一个子节点
-:Ave path             " 路径扔进 loclist，可跳选
+:Ave path             " 打开跳转列表（有导览时重开导览列表，否则打开探索路径列表）
 :Ave send             " 把当前行原文贴进 Agent（:Ave send focus 贴完切过去）
 :Ave ref              " 把 @file:Lx-Ly 引用贴进 Agent
 :Ave ask              " 问临时 agent：输入问题，弹浮窗（q 隐藏，退出自动关）
@@ -97,7 +97,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 | `<leader>a]` / `<leader>aj` | 路径前进 / 导览同层级下一块 |
 | `<leader>ah` | 导览进入父节点 |
 | `<leader>al` | 导览进入子节点 |
-| `<leader>ap` | 路径 loclist |
+| `<leader>ap` | 打开跳转列表（有导览时重开导览列表，否则打开路径 loclist） |
 | `j` / `k`（跳转列表内） | 同层级换行并直接跳转到对应位置（焦点留在列表内，高亮行同步切换） |
 | `h` / `l`（导览列表内） | 进入父节点 / 进入子节点并直接跳转（焦点留在列表内） |
 | `<CR>` / `o` / 双击（跳转列表内） | 跳转到该行对应位置并切回代码窗口 |

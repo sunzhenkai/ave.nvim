@@ -73,7 +73,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave forward          " step forward (next sibling in a tour)
 :Ave parent           " jump to the parent tour block
 :Ave child            " jump to the first child tour block
-:Ave path             " dump the path into a loclist
+:Ave path             " open the jump list (reopens active tour, otherwise exploration path)
 :Ave send             " paste the current line into the agent (:Ave send focus also jumps there)
 :Ave ref              " paste an @file:Lx-Ly reference
 :Ave ask              " ask ephemeral agent: type question, popup float (q to hide, auto-close on exit)
@@ -93,7 +93,7 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 | `<leader>a]` / `<leader>aj` | Path forward / next sibling tour block |
 | `<leader>ah` | Jump to parent tour block |
 | `<leader>al` | Jump to first child tour block |
-| `<leader>ap` | Path loclist |
+| `<leader>ap` | Open jump list (reopens active tour, otherwise path loclist) |
 | `j` / `k` (in jump list) | Move across siblings and jump directly (keeps focus in list, syncs highlight) |
 | `h` / `l` (in tour list) | Move to parent / first child and jump directly (keeps focus in list) |
 | `<CR>` / `o` / double-click (in jump list) | Jump to that entry and focus the code window |

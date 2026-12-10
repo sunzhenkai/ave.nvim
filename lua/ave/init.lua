@@ -303,7 +303,12 @@ function M.dispatch(args)
       notify(tostring(err), vim.log.levels.WARN)
     end
   elseif sub == "path" then
-    local res, err = require("ave.explore").loclist()
+    local res, err
+    if require("ave.tour").active() then
+      res, err = require("ave.tour").show({ focus = true })
+    else
+      res, err = require("ave.explore").loclist()
+    end
     if not res then
       notify(tostring(err), vim.log.levels.WARN)
     end
@@ -313,7 +318,7 @@ function M.dispatch(args)
       tour.clear()
       return notify("tour cleared")
     end
-    local res, err = tour.show()
+    local res, err = tour.show({ focus = true })
     if not res then
       return notify(tostring(err), vim.log.levels.WARN)
     end
