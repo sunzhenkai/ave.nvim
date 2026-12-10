@@ -2,6 +2,7 @@ local M = {}
 -- 定义在下面，键位回调里要用
 local send_text
 local ask_question
+local toggle_or_pick
 
 local function plugin_root()
   local f = vim.api.nvim_get_runtime_file("lua/ave/init.lua", false)[1]
@@ -97,8 +98,10 @@ function M.setup(opts)
   })
 
   if cfg.keys and cfg.keys.toggle then
+    vim.keymap.set("n", cfg.keys.toggle, function()
+      toggle_or_pick()
+    end, { desc = "ave: pick agent or toggle panel" })
     local binds = {
-      { cfg.keys.toggle, "pick", "ave: pick and start agent" },
       { cfg.keys.back, "back", "ave: path back" },
       { cfg.keys.forward, "forward", "ave: path forward" },
       { cfg.keys.prev, "back", "ave: path back" },
@@ -210,7 +213,7 @@ local MAX_LINES = 200
 -- 把选区原文贴进 agent 输入框；focus=true 时切过去并进输入模式（都不回车）
 function send_text(visual, focus)
   local layout = require("ave.ui.layout")
-  if not layout.is_open() then
+  if not layout.is_running() then
     return nil, "agent is not running"
   end
   local text, err = selected_text(visual)
@@ -237,7 +240,7 @@ end
 -- 把选区（或当前行）变成 "@相对路径:Lx-Ly " 粘进 agent 输入框，不自动回车
 local function send_selection()
   local layout = require("ave.ui.layout")
-  if not layout.is_open() then
+  if not layout.is_running() then
     return nil, "agent is not running"
   end
   local buf = vim.api.nvim_get_current_buf()
@@ -282,6 +285,19 @@ local function pick_agent()
       M.dispatch({ "open", choice })
     end
   end)
+end
+
+-- 未启动时弹出 agent 选择器；已启动时切换显示/隐藏面板（不杀进程）
+function toggle_or_pick()
+  local manager = require("ave.agent.manager")
+  if manager.is_running() then
+    local shown, err = manager.toggle_visible()
+    if shown == nil and err then
+      notify(tostring(err), vim.log.levels.WARN)
+    end
+    return shown, err
+  end
+  pick_agent()
 end
 
 function M.dispatch(args)
@@ -380,6 +396,7 @@ function M.dispatch(args)
         "socket=" .. tostring(st.socket),
         "server=" .. (st.server and "up" or "down"),
         "running=" .. tostring(manager.is_running()),
+        "visible=" .. tostring(require("ave.ui.layout").is_visible()),
         "full=" .. tostring(require("ave.ui.layout").is_full()),
         "agent=" .. (st.current and (st.current.agent .. "#" .. st.current.id) or "-"),
       }, " "),
@@ -403,5 +420,6 @@ end
 -- 测试用：视觉路径没法从命令走
 M.__test_send = send_text
 M.__test_ask = ask_question
+M.__test_toggle_key = toggle_or_pick
 
 return M

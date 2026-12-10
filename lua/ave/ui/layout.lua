@@ -1,10 +1,22 @@
 -- 右侧终端面板。只负责窗口/缓冲区/进程，不碰 agent 语义。
 local M = {}
 
-local state = { win = nil, buf = nil, job = nil, work_win = nil }
+local state = { win = nil, buf = nil, job = nil, work_win = nil, full_tab = nil, width = nil, focus = nil, saved_width = nil }
 
 local function valid_win(w)
   return w ~= nil and vim.api.nvim_win_is_valid(w)
+end
+
+local function valid_buf(b)
+  return b ~= nil and vim.api.nvim_buf_is_valid(b)
+end
+
+local function panel_width(spec_width)
+  local cols = vim.o.columns
+  if state.saved_width and state.saved_width >= 20 and state.saved_width < cols then
+    return state.saved_width
+  end
+  return math.max(20, math.floor(cols * (spec_width or state.width or 0.25)))
 end
 
 local function is_file_win(w)
@@ -45,8 +57,25 @@ function M.job()
   return state.job
 end
 
+-- agent 进程和 buffer 仍存活（即使面板窗口已隐藏）
+function M.is_running()
+  return state.job ~= nil and valid_buf(state.buf)
+end
+
+-- 面板窗口在当前 tab 是否可见（含全屏 tab）
+function M.is_visible()
+  if not M.is_running() then
+    return false
+  end
+  local cur_tab = vim.api.nvim_get_current_tabpage()
+  if M.is_full() and state.full_tab == cur_tab then
+    return true
+  end
+  return valid_win(state.win) and vim.api.nvim_win_get_tabpage(state.win) == cur_tab
+end
+
 function M.is_open()
-  return valid_win(state.win) and state.job ~= nil
+  return M.is_visible()
 end
 
 -- 先转好 termcodes，keymap 里再拼容易把 <C-\> 当字面量
@@ -107,27 +136,41 @@ function M.__test_key(key)
   return true
 end
 
-function M.open(spec)
-  if M.is_open() then
-    return state.win, state.buf, state.job
-  end
-  local cols = vim.o.columns
-  local width = math.max(20, math.floor(cols * (spec.width or 0.25)))
+local function open_panel_win(buf, width)
+  local prev = vim.api.nvim_get_current_win()
+  local old_work = state.work_win
   if not valid_win(state.win) then
-    local prev = vim.api.nvim_get_current_win()
     vim.cmd("botright " .. width .. "vsplit")
     state.win = vim.api.nvim_get_current_win()
-    -- vsplit 触发的 WinEnter 会把新窗口记成工作窗口，这里纠正回原窗口
-    if valid_win(prev) and prev ~= state.win then
-      state.work_win = prev
-    end
+  else
+    vim.api.nvim_set_current_win(state.win)
   end
-  local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_win_set_buf(state.win, buf)
   vim.api.nvim_win_set_width(state.win, width)
   vim.wo[state.win].number = false
   vim.wo[state.win].signcolumn = "no"
   vim.wo[state.win].winfixwidth = true
+  -- vsplit 触发的 WinEnter 会把新窗口记成工作窗口，这里纠正回原文件窗口
+  if is_file_win(prev) then
+    state.work_win = prev
+  elseif is_file_win(old_work) then
+    state.work_win = old_work
+  elseif valid_win(prev) and prev ~= state.win then
+    state.work_win = prev
+  end
+  return state.win
+end
+
+function M.open(spec)
+  if M.is_running() then
+    return M.show({ width = spec.width, focus = spec.focus })
+  end
+  state.width = spec.width
+  state.focus = spec.focus
+  state.saved_width = nil
+  local width = panel_width(spec.width)
+  local buf = vim.api.nvim_create_buf(false, true)
+  open_panel_win(buf, width)
 
   local job = vim.fn.jobstart(spec.cmd, {
     term = true,
@@ -141,15 +184,24 @@ function M.open(spec)
         end
         if state.buf == buf then
           M.close()
+          if spec.on_exit then
+            pcall(spec.on_exit, code)
+          end
         end
       end)
     end,
   })
   if job <= 0 then
+    if valid_win(state.win) and #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(state.win)) > 1 then
+      pcall(vim.api.nvim_win_close, state.win, true)
+    end
+    state.win = nil
     vim.api.nvim_buf_delete(buf, { force = true })
     return nil, "failed to start: " .. table.concat(spec.cmd, " ")
   end
   state.buf, state.job = buf, job
+  -- 隐藏窗口时保留终端 buffer 与进程，不被自动卸载
+  vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].filetype = "ave-agent"
   M.map_term(buf, job, spec)
   if spec.focus then
@@ -161,6 +213,108 @@ function M.open(spec)
   return state.win, state.buf, state.job
 end
 
+-- 隐藏面板窗口，不杀进程、不删 buffer（agent 继续在后台运行）
+function M.hide()
+  if not M.is_running() then
+    return nil, "agent is not running"
+  end
+  local orig_tab = vim.api.nvim_get_current_tabpage()
+  local cur_win = vim.api.nvim_get_current_win()
+  local was_in_panel = cur_win == state.win
+  local target_work = state.work_win
+  if state.full_tab and vim.api.nvim_tabpage_is_valid(state.full_tab) then
+    local ft = state.full_tab
+    if orig_tab == ft then
+      was_in_panel = true
+    end
+    pcall(vim.api.nvim_set_current_tabpage, ft)
+    pcall(vim.cmd, "tabclose")
+    state.full_tab = nil
+    if orig_tab ~= ft and vim.api.nvim_tabpage_is_valid(orig_tab) then
+      pcall(vim.api.nvim_set_current_tabpage, orig_tab)
+    end
+  end
+  if valid_win(state.win) then
+    pcall(function()
+      state.saved_width = vim.api.nvim_win_get_width(state.win)
+    end)
+    local tab = vim.api.nvim_win_get_tabpage(state.win)
+    if #vim.api.nvim_tabpage_list_wins(tab) <= 1 then
+      return nil, "cannot hide the only window"
+    end
+    pcall(vim.api.nvim_win_close, state.win, true)
+    if not valid_win(state.win) then
+      state.win = nil
+    end
+  else
+    state.win = nil
+  end
+  if was_in_panel and valid_win(target_work) and vim.api.nvim_win_get_tabpage(target_work) == vim.api.nvim_get_current_tabpage() then
+    pcall(vim.api.nvim_set_current_win, target_work)
+    state.work_win = target_work
+  end
+  return true
+end
+
+-- 重新显示已隐藏的面板窗口，复用原 buffer 与进程
+function M.show(opts)
+  if not M.is_running() then
+    return nil, "agent is not running"
+  end
+  opts = opts or {}
+  local focus = opts.focus
+  if focus == nil then
+    focus = state.focus
+  end
+  if focus == nil then
+    focus = require("ave.config").get().focus_on_open
+  end
+  local cur_tab = vim.api.nvim_get_current_tabpage()
+  if M.is_full() and state.full_tab == cur_tab then
+    M.focus()
+    if focus then
+      vim.cmd("startinsert")
+    end
+    return state.win, state.buf, state.job
+  end
+  if valid_win(state.win) and vim.api.nvim_win_get_tabpage(state.win) ~= cur_tab then
+    local old_tab = vim.api.nvim_win_get_tabpage(state.win)
+    if #vim.api.nvim_tabpage_list_wins(old_tab) > 1 then
+      pcall(vim.api.nvim_win_close, state.win, true)
+    end
+    state.win = nil
+  end
+  if not valid_win(state.win) then
+    open_panel_win(state.buf, panel_width(opts.width))
+  end
+  if focus then
+    vim.api.nvim_set_current_win(state.win)
+    vim.cmd("startinsert")
+  else
+    vim.api.nvim_set_current_win(M.work_win())
+  end
+  return state.win, state.buf, state.job
+end
+
+-- 切换显示/隐藏；返回 true=已显示，false=已隐藏，nil+err=失败
+function M.toggle(opts)
+  if not M.is_running() then
+    return nil, "agent is not running"
+  end
+  if M.is_visible() then
+    local ok, err = M.hide()
+    if not ok then
+      return nil, err
+    end
+    return false
+  end
+  local win, err = M.show(opts)
+  if not win then
+    return nil, err
+  end
+  return true
+end
+
 -- 测试用：只装状态，不起进程
 function M.__test_attach(buf, work_win, job, win)
   state.buf, state.job, state.work_win = buf, job or -1, work_win
@@ -168,7 +322,8 @@ function M.__test_attach(buf, work_win, job, win)
 end
 
 function M.__test_detach()
-  state.buf, state.job, state.win, state.work_win, state.full_tab = nil, nil, nil, nil, nil
+  state.buf, state.job, state.win, state.work_win, state.full_tab, state.width, state.focus, state.saved_width =
+    nil, nil, nil, nil, nil, nil, nil, nil
 end
 
 function M.close()
@@ -191,13 +346,13 @@ function M.close()
   if valid_win(state.win) then
     pcall(vim.api.nvim_win_close, state.win, true)
   end
-  state.job, state.buf, state.win = nil, nil, nil
+  state.job, state.buf, state.win, state.width, state.focus, state.saved_width = nil, nil, nil, nil, nil, nil
   state.closing = false
 end
 
 -- 全屏：把面板 buffer 扔进独立 tab，不动原来的分屏布局；再切回来就行
 function M.toggle_full()
-  if not M.is_open() then
+  if not M.is_running() then
     return nil, "agent is not running"
   end
   if state.full_tab and vim.api.nvim_tabpage_is_valid(state.full_tab) then
@@ -237,6 +392,10 @@ function M.focus()
         return
       end
     end
+    return
+  end
+  if not M.is_visible() and M.is_running() then
+    M.show({ focus = true })
     return
   end
   if valid_win(state.win) then

@@ -32,6 +32,14 @@ function M.start(name)
   spec.width = opts.width
   spec.esc_double = opts.esc_double
   spec.focus = opts.focus_on_open
+  spec.on_exit = function()
+    if st.current == sess then
+      if sess.cleanup then
+        pcall(sess.cleanup)
+      end
+      st.stop_session(sess)
+    end
+  end
   local win, buf, job = require("ave.ui.layout").open(spec)
   if not win then
     st.stop_session(sess)
@@ -52,13 +60,20 @@ function M.stop()
 end
 
 function M.is_running()
-  return require("ave.ui.layout").is_open()
+  return require("ave.ui.layout").is_running()
+end
+
+function M.is_visible()
+  return require("ave.ui.layout").is_visible()
+end
+
+function M.toggle_visible(opts)
+  return require("ave.ui.layout").toggle(opts)
 end
 
 function M.toggle()
   if M.is_running() then
-    M.stop()
-    return
+    return M.toggle_visible()
   end
   return M.start()
 end

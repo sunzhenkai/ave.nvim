@@ -770,5 +770,79 @@ do
   L.__test_detach()
 end
 
+-- <leader>aa：未启动弹选择器，已启动切换显示/隐藏（不杀进程、保宽、兼容全屏与 focus）
+do
+  local L = require("ave.ui.layout")
+  local M = require("ave.agent.manager")
+  local A = require("ave")
+  local old_select = vim.ui.select
+  local pick_calls = 0
+  vim.ui.select = function(items)
+    pick_calls = pick_calls + 1
+    check("toggle key picker lists agents", type(items) == "table" and #items > 0)
+  end
+
+  -- 1. 未启动时按 <leader>aa 弹选择器
+  check("panel initially not running", not M.is_running() and not L.is_visible())
+  A.__test_toggle_key()
+  check("toggle key opens picker when stopped", pick_calls == 1, pick_calls)
+
+  -- 2. 启动真实终端进程（cat），验证 bufhidden=hide 且显示中
+  local work_win = vim.api.nvim_get_current_win()
+  local win, buf, job = L.open({ cmd = { "cat" }, width = 0.25, focus = false })
+  check("real panel opened", win ~= nil and buf ~= nil and job ~= nil and job > 0)
+  check("panel running and visible", M.is_running() and L.is_running() and L.is_visible())
+  check("panel buffer keeps hidden on win close", vim.bo[buf].bufhidden == "hide", vim.bo[buf].bufhidden)
+
+  -- 3. 调整宽度后按 <leader>aa：只隐藏窗口，不弹选择器、不杀进程
+  vim.api.nvim_win_set_width(win, 30)
+  local hidden = A.__test_toggle_key()
+  check("toggle key hides running panel", hidden == false and not L.is_visible() and not vim.api.nvim_win_is_valid(win))
+  check("toggle key does not re-open picker while running", pick_calls == 1, pick_calls)
+  check("hidden panel stays running with same buffer and job", M.is_running() and L.is_running() and vim.api.nvim_buf_is_valid(buf) and vim.fn.jobwait({ job }, 0)[1] == -1)
+  check("send still works while hidden", L.send("hello\n") == true)
+
+  -- 4. 隐藏状态下再按 <leader>aa：重新显示同一 buffer 和进程，保留宽度
+  local shown = A.__test_toggle_key()
+  check("toggle key shows hidden panel", shown == true and L.is_visible())
+  check("toggle key still skips picker on show", pick_calls == 1, pick_calls)
+  local panel_win = nil
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.api.nvim_win_get_buf(w) == buf then
+      panel_win = w
+    end
+  end
+  check("reshown panel reuses buffer", panel_win ~= nil)
+  check("reshown panel preserves width", panel_win ~= nil and vim.api.nvim_win_get_width(panel_win) == 30, panel_win and vim.api.nvim_win_get_width(panel_win))
+
+  -- 5. 全屏状态下按 <leader>aa：收起全屏 tab 并隐藏面板，进程仍在
+  local entered_full = L.toggle_full()
+  check("full tab opened before hide", entered_full == true and vim.fn.tabpagenr("$") == 2)
+  vim.cmd("stopinsert")
+  local hidden_from_full = A.__test_toggle_key()
+  check("toggle key hides from fullscreen", hidden_from_full == false and vim.fn.tabpagenr("$") == 1 and not L.is_visible() and L.is_running())
+
+  -- 6. 隐藏状态下 layout.focus() 自动唤回并聚焦面板（供 <leader>aS 复用）
+  L.focus()
+  vim.cmd("stopinsert")
+  check("focus shows hidden panel", L.is_visible() and vim.api.nvim_win_get_buf(vim.api.nvim_get_current_win()) == buf)
+
+  -- 7. :Ave toggle 同样切换隐藏/显示，不杀进程；从面板内隐藏时回到 work_win
+  A.dispatch({ "toggle" })
+  check("Ave toggle hides panel without stopping", not L.is_visible() and L.is_running())
+  check("hide from panel returns focus to work win", vim.api.nvim_get_current_win() == work_win)
+  A.dispatch({ "toggle" })
+  check("Ave toggle re-shows panel", L.is_visible() and L.is_running())
+
+  -- 8. 隐藏状态下 :Ave stop 真正停进程，之后按 <leader>aa 恢复弹选择器
+  L.hide()
+  A.dispatch({ "stop" })
+  check("stop kills hidden agent", not M.is_running() and not L.is_running() and not vim.api.nvim_buf_is_valid(buf))
+  A.__test_toggle_key()
+  check("toggle key opens picker again after stop", pick_calls == 2, pick_calls)
+
+  vim.ui.select = old_select
+end
+
 io.stdout:write(fails == 0 and "ALL PASS\n" or ("FAILED " .. fails .. "\n"))
 vim.cmd(fails == 0 and "qa!" or "cq!")

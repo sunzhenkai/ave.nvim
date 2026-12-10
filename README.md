@@ -70,11 +70,11 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 ## 用法
 
 ```vim
-:Ave pick             " 浮窗选 agent 后启动（<leader>aa 就是它）
+:Ave pick             " 浮窗选 agent 后启动（可随时切换）
 :Ave open             " 直接开默认 agent（默认 claude）
 :Ave open codex       " 指定 agent
 :Ave close
-:Ave toggle           " 开着就关，没开就按默认 agent 起
+:Ave toggle           " 已启动时显示/隐藏面板（不结束进程），未启动时按默认 agent 起
 :Ave stop             " 结束当前 agent 进程
 :Ave status           " 看 helper / socket / 会话状态
 :Ave back             " 沿探索路径后退一步（导览激活时为同层级上一块）
@@ -96,7 +96,7 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 
 | 键 | 动作 |
 |---|---|
-| `<leader>aa` | 打开 agent 选择浮窗，选完启动并把光标交给它 |
+| `<leader>aa` | 未启动时打开 agent 选择浮窗并启动；已启动时切换显示/隐藏面板（agent 继续后台运行） |
 | `<leader>a[` / `<leader>ak` | 路径后退 / 导览同层级上一块 |
 | `<leader>a]` / `<leader>aj` | 路径前进 / 导览同层级下一块 |
 | `<leader>ah` | 导览进入父节点 |

@@ -66,11 +66,11 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 ## Usage
 
 ```vim
-:Ave pick             " pick an agent in a floating window, then start it (<leader>aa does this)
+:Ave pick             " pick an agent in a floating window, then start it (also switches agents)
 :Ave open             " start the default agent (claude)
 :Ave open codex       " start a specific agent
 :Ave close
-:Ave toggle           " close if open, otherwise start the default agent
+:Ave toggle           " show/hide the panel if running (keeps process alive), otherwise start the default agent
 :Ave stop             " stop the current agent process
 :Ave status           " helper / socket / session state
 :Ave back             " step back along the exploration path (previous sibling in a tour)
@@ -92,7 +92,7 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 
 | Key | Action |
 |---|---|
-| `<leader>aa` | Open the agent picker, start the chosen agent, hand it the cursor |
+| `<leader>aa` | Open the agent picker when stopped; show/hide the panel when already running (agent keeps running) |
 | `<leader>a[` / `<leader>ak` | Path back / previous sibling tour block |
 | `<leader>a]` / `<leader>aj` | Path forward / next sibling tour block |
 | `<leader>ah` | Jump to parent tour block |
