@@ -434,13 +434,23 @@ do
   check("hierarchy child enters depth 2", T.child() and T.idx == 3, T.idx)
   check("hierarchy child at leaf errors", select(2, T.child()) == "no child blocks")
 
-  -- h 回父节点：[3] -> [2]，在 depth=1 同层跳到 [4]，同层末尾不跨父节点，再 h 回 [1]
-  check("hierarchy parent returns to depth 1", T.parent() and T.idx == 2, T.idx)
-  check("hierarchy sibling at depth 1", T.step(1) and T.idx == 4, T.idx)
-  check("hierarchy sibling stops at parent boundary", select(2, T.step(1)) == "already at the last sibling")
+  -- Level 2 边界自动切出层级：[3] (1.1.1) 向上回父级 [2] (1.1)，向下跳下一个 Level 1 [4] (1.2)
+  check("hierarchy depth-2 first prev steps out to parent", T.step(-1) and T.idx == 2, T.idx)
+  check("hierarchy re-enter depth 2", T.child() and T.idx == 3, T.idx)
+  check("hierarchy depth-2 last next steps out to next level-1", T.step(1) and T.idx == 4, T.idx)
+
+  -- Level 1 边界自动切出层级：[4] (1.2) 向下切到下一个 Level 0 [5] (2)；[2] (1.1) 向上切到父级 [1] (1)
+  check("hierarchy depth-1 last next steps out to next level-0", T.step(1) and T.idx == 5, T.idx)
+  check("hierarchy step back skips subtree to root 1", T.step(-1) and T.idx == 1, T.idx)
+  check("hierarchy child to 1.1 then sibling to 1.2", T.child() and T.step(1) and T.idx == 4, T.idx)
   check("hierarchy sibling prev at depth 1", T.step(-1) and T.idx == 2, T.idx)
-  check("hierarchy sibling prev stops at parent boundary", select(2, T.step(-1)) == "already at the first sibling")
-  check("hierarchy parent returns to root", T.parent() and T.idx == 1, T.idx)
+  check("hierarchy depth-1 first prev steps out to root", T.step(-1) and T.idx == 1, T.idx)
+  check("hierarchy root first prev errors", select(2, T.step(-1)) == "already at the first block")
+
+  -- 树末尾 [6] (2.1) 向下没有更外层节点，报错已到最后
+  check("hierarchy goto 2.1", T.goto("2.1") and T.idx == 6, T.idx)
+  check("hierarchy tail child next errors", select(2, T.step(1)) == "already at the last block")
+  check("hierarchy parent returns to root 2 then back to 1", T.parent() and T.step(-1) and T.idx == 1, T.idx)
 
   -- :Ave path（<leader>ap）在导览激活时重开导览列表并聚焦列表窗口，且不覆盖用户/nvim 的 wrap 状态
   vim.api.nvim_win_call(T.win, function()
@@ -458,13 +468,16 @@ do
     check("tour sync preserves user wrap state", vim.wo[hqf].wrap == true)
   end
 
-  -- 列表窗口内 j/k/h/l 直接跳转并保持焦点在列表窗口
+  -- 列表窗口内 j/k/h/l 直接跳转并保持焦点在列表窗口（含层级首尾自动切出）
   if hqf ~= 0 then
     vim.api.nvim_set_current_win(hqf)
     check("hierarchy list j skips subtree", T.move(1) and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
     check("hierarchy list l enters child", T.child() and T.idx == 6 and vim.api.nvim_get_current_win() == hqf)
-    check("hierarchy list h returns parent", T.parent() and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
+    check("hierarchy list k at depth-1 first steps out to parent", T.move(-1) and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
     check("hierarchy list k returns prev sibling", T.move(-1) and T.idx == 1 and vim.api.nvim_get_current_win() == hqf)
+    T.goto("1.1.1")
+    check("hierarchy list j at depth-2 last steps out to 1.2", T.move(1) and T.idx == 4 and vim.api.nvim_get_current_win() == hqf)
+    check("hierarchy list j at depth-1 last steps out to 2", T.move(1) and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
     vim.api.nvim_set_current_win(T.win)
   end
   T.clear()

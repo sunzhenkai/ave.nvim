@@ -127,15 +127,11 @@ local function first_child_of(i)
   end
 end
 
--- 同层级兄弟跳转：遇到更浅层级说明已离开当前父节点子树，立刻停止
+-- 同层级优先跳转：跳过更深子孙；若当前已在当前层级最前/最后，则自动切出到外层相邻节点
 local function next_sibling_of(i)
   local d = depth_of(i)
   for k = i + 1, #M.list do
-    local kd = depth_of(k)
-    if kd < d then
-      return nil
-    end
-    if kd == d then
+    if depth_of(k) <= d then
       return k
     end
   end
@@ -144,11 +140,7 @@ end
 local function prev_sibling_of(i)
   local d = depth_of(i)
   for k = i - 1, 1, -1 do
-    local kd = depth_of(k)
-    if kd < d then
-      return nil
-    end
-    if kd == d then
+    if depth_of(k) <= d then
       return k
     end
   end
@@ -168,12 +160,7 @@ function M.step(delta)
   for _ = 1, math.abs(n) do
     target = find(target)
     if not target then
-      local d = depth_of(cur)
-      if n > 0 then
-        return nil, d == 0 and "already at the last block" or "already at the last sibling"
-      else
-        return nil, d == 0 and "already at the first block" or "already at the first sibling"
-      end
+      return nil, n > 0 and "already at the last block" or "already at the first block"
     end
   end
   return M.goto(target)

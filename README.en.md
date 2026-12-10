@@ -14,7 +14,7 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 
 - The exploration path stack works and is persisted per workspace (`stdpath("state")/ave/path-<hash>.json`), so it survives an nvim restart.
 - Intent-driven editor integration: routine file reads and edits never hijack the editor; tracing a multi-file call chain or flow proactively pushes a guided tour before answering, and locating a specific implementation opens it; explicit requests not to use ave or operate the editor take precedence.
-- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level, `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
+- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level (stepping out to the adjacent outer level at the first/last sibling), `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
 - All three agents operate the editor only through explicit tool calls; Pi needs `:Ave install pi` first.
 
 ## Install
