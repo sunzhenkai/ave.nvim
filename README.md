@@ -2,22 +2,22 @@
 
 中文（默认）· [English](README.en.md)
 
-把 Neovim 和原生 Coding Agent（Claude Code / Codex / Pi）接在一起，让 Agent 能直接驱动编辑器：跳到实现、高亮代码范围、串起跨文件的探索路径。
+把 Neovim 和原生 Coding Agent（Claude Code / Codex / Pi / Antigravity / Cursor Agent / OMP / OpenCode）接在一起，让 Agent 能直接驱动编辑器：跳到实现、高亮代码范围、串起跨文件的探索路径。
 
 左侧是编辑器，右侧是 Agent 自己的 TUI（不重写 Chat UI），中间一条本机 socket 做双向通道。
 
 ```
-nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ── claude / codex / pi
+nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ── claude / codex / pi / agy / cursor-agent / omp / opencode
 ```
 
 ## 状态
 
-`0.1.0`：布局 + 终端 + 桥 + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`，三个 Agent 的接入壳都有。
+`0.1.0`：布局 + 终端 + 桥 + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`，支持 `claude` / `codex` / `pi` / `agy` / `cursor-agent` / `omp` / `opencode`。
 
 - 探索路径栈可用，按工作区落盘（`stdpath("state")/ave/path-<hash>.json`），重开 nvim 能接着走。
 - 编辑器联动按意图智能触发：调研和改代码过程中的普通读写不自动跳编辑器；梳理跨文件调用链/流程时交付前主动推送导览，定位单个实现时主动跳转；明确禁止 ave 或编辑器操作时优先遵守。
 - 业务导览（tour）：梳理跨文件流程或需要走读时，Agent 一次给出排好序的跳转块（文件 + 行范围 + 解释），支持按 `depth` 缩进表达多层嵌套逻辑；上下默认同层级跳转（到当前层级首尾时自动切出到外层相邻节点），`h` / `l` 进出父子节点，`3<leader>ag` 直达第 3 块。
-- 三个 Agent 都只通过主动工具调用操作编辑器；Pi 需要先运行 `:Ave install pi`。
+- 所有 Agent 都只通过主动工具调用操作编辑器；使用用户级配置的 Agent 需先执行一次 `:Ave install <name>`（`pi` / `agy` / `cursor-agent` / `omp` / `opencode`）。
 
 ## 安装
 
@@ -35,11 +35,15 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 首次使用先装 helper 依赖：
 
 ```vim
-:Ave install          " 在 plugin 目录执行 npm ci
-:Ave install pi       " 给 Pi 写用户级 MCP 配置（~/.pi/agent/mcp.json）
+:Ave install               " 在 plugin 目录执行 npm ci
+:Ave install pi            " 写 Pi 用户级 MCP 配置（~/.pi/agent/mcp.json）
+:Ave install agy           " 写 Antigravity 插件与 MCP 配置（~/.gemini/config/plugins/ave/）
+:Ave install cursor-agent  " 写 Cursor Agent MCP 配置与规则（~/.cursor/mcp.json + rules/ave.mdc）
+:Ave install omp           " 写 OMP 用户级 MCP 配置（~/.omp/agent/mcp.json）
+:Ave install opencode      " 写 OpenCode 用户级 MCP 配置（~/.config/opencode/opencode.json）
 ```
 
-Claude Code 和 Codex 不需要装到全局：`ave` 用 `--mcp-config` / `-c` 参数临时注入。Pi 只认用户级配置，所以要显式跑一次 `:Ave install pi`。
+Claude Code 和 Codex 不需要装到全局：`ave` 用 `--mcp-config` / `-c` 参数临时注入。其余 Agent 读取用户级配置，各自运行一次对应的 `:Ave install <name>` 即可。
 
 ### LazyVim
 

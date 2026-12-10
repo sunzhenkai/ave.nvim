@@ -91,7 +91,7 @@ async function ensureSocket() {
   socketPath = await discover();
   if (!socketPath) {
     throw new Error(
-      "没找到 ave 桥：从 nvim 执行 :Ave pi 启动，或设置 WORKBENCH_SOCKET（已扫 " + socket_dirs().join(", ") + "）",
+      "没找到 ave 桥：从 nvim 执行 :Ave open 启动，或设置 WORKBENCH_SOCKET（已扫 " + socket_dirs().join(", ") + "）",
     );
   }
   return socketPath;

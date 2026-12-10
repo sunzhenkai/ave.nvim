@@ -19,8 +19,37 @@ function M.register_commands()
     M.dispatch(a.fargs)
   end, {
     nargs = "*",
-    complete = function()
-      return { "open", "pick", "close", "toggle", "stop", "status", "install", "back", "forward", "parent", "child", "path", "send", "ref", "full", "tour", "goto", "ask", "askhide" }
+    complete = function(arg_lead, cmd_line)
+      local parts = vim.split(vim.trim(cmd_line), "%s+")
+      local has_space = cmd_line:sub(-1) == " "
+      if #parts == 1 or (#parts == 2 and not has_space) then
+        local subs = { "open", "pick", "close", "toggle", "stop", "status", "install", "back", "forward", "parent", "child", "path", "send", "ref", "full", "tour", "goto", "ask", "askhide" }
+        return vim.tbl_filter(function(s)
+          return vim.startswith(s, arg_lead)
+        end, subs)
+      end
+      local sub = parts[2]
+      if sub == "open" then
+        local names = vim.tbl_keys(require("ave.config").get().agents or {})
+        table.sort(names)
+        return vim.tbl_filter(function(s)
+          return vim.startswith(s, arg_lead)
+        end, names)
+      elseif sub == "install" then
+        local adapters = require("ave.agent.adapters")
+        local names = {}
+        for name in pairs(require("ave.config").get().agents or {}) do
+          local a = adapters.get(name)
+          if a and type(a.install) == "function" then
+            names[#names + 1] = name
+          end
+        end
+        table.sort(names)
+        return vim.tbl_filter(function(s)
+          return vim.startswith(s, arg_lead)
+        end, names)
+      end
+      return {}
     end,
     desc = "ave: native agent panel",
   })
@@ -357,8 +386,12 @@ function M.dispatch(args)
       vim.log.levels.INFO
     )
   elseif sub == "install" then
-    if args[2] == "pi" then
-      local path, err = require("ave.agent.adapters.pi").install(cfg)
+    if args[2] and args[2] ~= "" then
+      local adapter = require("ave.agent.adapters").get(args[2])
+      if not adapter or type(adapter.install) ~= "function" then
+        return notify("no installer for agent: " .. tostring(args[2]), vim.log.levels.WARN)
+      end
+      local path, err = adapter.install(cfg)
       return notify(path and ("wrote " .. path) or tostring(err), path and vim.log.levels.INFO or vim.log.levels.ERROR)
     end
     install_helper(cfg)

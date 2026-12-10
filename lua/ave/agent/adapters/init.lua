@@ -16,8 +16,43 @@ M.directive = table.concat({
   "也不要复制文件到工作区外（/tmp 之类）去凑行号；若用户明确指定了其他分支或 worktree，可用其磁盘上的真实绝对路径推送并在 note 里说明差异。",
 }, "")
 
+-- 持久化到用户级全局规则文件时附加前提，避免在未连接 ave 的普通终端会话中误导模型
+M.rule_directive = "仅当本次会话已挂载 ave MCP 工具（editor_context、editor_open、editor_tour 等）时适用以下规则；未挂载时忽略本段。" .. M.directive
+
+function M.home()
+  return vim.env.HOME or vim.fn.expand("~")
+end
+
+-- 读取已有 JSON 对象：文件不存在或为空返回 {}；格式损坏时返回 nil + err，避免覆盖用户原有配置
+function M.read_json(path)
+  if vim.fn.filereadable(path) == 0 then
+    return {}
+  end
+  local ok, lines = pcall(vim.fn.readfile, path)
+  if not ok then
+    return nil, "cannot read " .. path
+  end
+  local raw = vim.trim(table.concat(lines, "\n"))
+  if raw == "" then
+    return {}
+  end
+  local ok2, data = pcall(vim.json.decode, raw)
+  if not ok2 or type(data) ~= "table" then
+    return nil, "cannot parse existing JSON: " .. path
+  end
+  return data
+end
+
+function M.write_json(path, data)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  if vim.fn.writefile({ vim.json.encode(data) }, path) == -1 then
+    return nil, "cannot write " .. path
+  end
+  return path
+end
+
 local function valid_name(name)
-  return type(name) == "string" and name:match("^[%w_]+$") ~= nil
+  return type(name) == "string" and name:match("^[%w][%w_-]*$") ~= nil
 end
 
 function M.get(name)

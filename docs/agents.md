@@ -1,13 +1,17 @@
 # Agent 接入
 
-三个 Agent 的 MCP 接入方式不同，不要指望一个配置文件通吃。以下是本机实测结论
-（claude 2.1.319 / codex 0.166.0 / pi 1.5.0 / nvim 0.12.5）。
+各 Agent 的 MCP 接入方式不同，不要指望一个配置文件通吃。以下是本机实测结论
+（claude 2.1.319 / codex 0.166.0 / pi 1.5.0 / agy 1.5.28 / cursor-agent 2026.11.22 / omp 19.4.9 / opencode 2.4.5 / nvim 0.12.5）。
 
 | Agent | MCP 子进程继承 `$WORKBENCH_SOCKET` | 注册方式 | 注意 |
 |---|---|---|---|
 | claude | 是 | `--mcp-config <file> --strict-mcp-config` | 目录未信任时不建 session，也就不起 MCP；表现为「MCP 没连上」 |
 | codex | **否**（子进程里环境变量被过滤） | `-c 'mcp_servers.ave.env={WORKBENCH_SOCKET="..."}'` | 每 Session 走命令行参数，不写文件 |
 | pi | 是 | 用户级 `~/.pi/agent/mcp.json` | 默认 `exposure: "codemode"`，工具不会直接声明给模型，必须写 `"exposure": "direct"` |
+| agy | 是 | 用户级插件 `~/.gemini/config/plugins/ave/` | `:Ave install agy` 写入 `plugin.json`、`mcp_config.json` 与 `rules/AGENTS.md`，不改动原有全局 `mcp_config.json` |
+| cursor-agent | 是 | 用户级 `~/.cursor/mcp.json` + `~/.cursor/rules/ave.mdc` | `:Ave install cursor-agent` 写入并仅更新 `ave` 条目；启动自动追加 `--approve-mcps` |
+| omp | 是 | 用户级 `~/.omp/agent/mcp.json` | `:Ave install omp` 写入，无需 `exposure` 字段；启动追加 `--append-system-prompt` |
+| opencode | 需 `--standalone` | 用户级 `~/.config/opencode/opencode.json`（`mcp.servers.ave`） | `:Ave install opencode` 写入 v2 `type: "local"` 条目；默认会连后台共享 service，必须加 `--standalone` 才继承 `$WORKBENCH_SOCKET` |
 
 ## claude
 
@@ -53,6 +57,22 @@ codex 不注册 hook；需要展示时由 Agent 主动调用 `editor_open` 或 `
 
 不加 `exposure: "direct"` 时 pi 启动会提示 `MCP tools are only reachable from the codemode or
 tool_search tool`，工具对模型不可见。项目级 `.pi/mcp.json` 需要项目信任，不用它。
+
+## agy
+
+`:Ave install agy` 在 `~/.gemini/config/plugins/ave/` 写入独立插件包（`plugin.json`、`mcp_config.json`、`rules/AGENTS.md`），不覆盖用户原有 `~/.gemini/config/mcp_config.json`，并通过 `agy plugin validate --strict` 校验。
+
+## cursor-agent
+
+`:Ave install cursor-agent` 仅更新 `~/.cursor/mcp.json` 的 `mcpServers.ave` 条目，并写入 `~/.cursor/rules/ave.mdc`（`alwaysApply: true`，仅在挂有 `ave` MCP 时生效）；启动命令自动补 `--approve-mcps`（若用户未自行传入）。
+
+## omp
+
+`:Ave install omp` 仅更新 `~/.omp/agent/mcp.json` 的 `mcpServers.ave` 条目；启动通过 `--append-system-prompt` 注入触发指令。
+
+## opencode
+
+`:Ave install opencode` 按 OpenCode v2 schema 仅更新 `~/.config/opencode/opencode.json` 的 `mcp.servers.ave`（`type: "local"`, `command: ["node", "<helper>", "mcp"]`）。启动时自动追加 `--standalone`（若用户未传 `--standalone` 或 `--server`），避免连入后台共享服务丢失当前会话的 `$WORKBENCH_SOCKET`。
 
 ## 通用
 

@@ -1,21 +1,21 @@
 # ave
 
-Wires Neovim to a native coding agent (Claude Code / Codex / Pi) so the agent can drive the editor directly: jump to an implementation, highlight a range, and string file hops into one exploration path.
+Wires Neovim to native coding agents (Claude Code / Codex / Pi / Antigravity / Cursor Agent / OMP / OpenCode) so the agent can drive the editor directly: jump to an implementation, highlight a range, and string file hops into one exploration path.
 
 The editor stays on the left, the agent keeps its own TUI on the right (no reimplemented chat UI), and a local socket is the two-way channel in between.
 
 ```
-nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ── claude / codex / pi
+nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ── claude / codex / pi / agy / cursor-agent / omp / opencode
 ```
 
 ## Status
 
-`0.1.0`: layout + terminal + bridge + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`, with a connection shim for all three agents.
+`0.1.0`: layout + terminal + bridge + `editor_context` / `editor_open` / `editor_highlight` / `explore_path` / `editor_lsp` / `editor_tour`, with adapters for `claude` / `codex` / `pi` / `agy` / `cursor-agent` / `omp` / `opencode`.
 
 - The exploration path stack works and is persisted per workspace (`stdpath("state")/ave/path-<hash>.json`), so it survives an nvim restart.
 - Intent-driven editor integration: routine file reads and edits never hijack the editor; tracing a multi-file call chain or flow proactively pushes a guided tour before answering, and locating a specific implementation opens it; explicit requests not to use ave or operate the editor take precedence.
 - Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level (stepping out to the adjacent outer level at the first/last sibling), `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
-- All three agents operate the editor only through explicit tool calls; Pi needs `:Ave install pi` first.
+- All agents operate the editor only through explicit tool calls; agents using user-level config need `:Ave install <name>` once (`pi` / `agy` / `cursor-agent` / `omp` / `opencode`).
 
 ## Install
 
@@ -33,11 +33,15 @@ Requires Neovim ≥ 0.10 and Node ≥ 20 (the agents themselves ship Node).
 Install the helper dependencies once:
 
 ```vim
-:Ave install          " runs npm ci inside the plugin directory
-:Ave install pi       " writes the user-level MCP config for Pi (~/.pi/agent/mcp.json)
+:Ave install               " runs npm ci inside the plugin directory
+:Ave install pi            " writes Pi user-level MCP config (~/.pi/agent/mcp.json)
+:Ave install agy           " writes Antigravity plugin & MCP config (~/.gemini/config/plugins/ave/)
+:Ave install cursor-agent  " writes Cursor Agent MCP config & rule (~/.cursor/mcp.json + rules/ave.mdc)
+:Ave install omp           " writes OMP user-level MCP config (~/.omp/agent/mcp.json)
+:Ave install opencode      " writes OpenCode user-level MCP config (~/.config/opencode/opencode.json)
 ```
 
-Claude Code and Codex need no global setup: `ave` injects its MCP server per session via `--mcp-config` / `-c`. Pi only reads a user-level config, so run `:Ave install pi` once.
+Claude Code and Codex need no global setup: `ave` injects its MCP server per session via `--mcp-config` / `-c`. The remaining agents read user-level config, so run `:Ave install <name>` once per agent you use.
 
 ### LazyVim
 

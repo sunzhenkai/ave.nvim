@@ -111,6 +111,88 @@ do
   check("pi carries directive", pj:find("append%-system%-prompt") ~= nil and pj:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
 end
 
+-- 新增 4 个 agent 适配（agy / cursor-agent / omp / opencode）：隔离 HOME 测 install + spec + 不破坏已有配置
+do
+  local adapters = require("ave.agent.adapters")
+  local cfg = require("ave.config").get()
+  local sess = { id = "t", root = vim.fn.getcwd(), socket = "/tmp/x.sock" }
+  local tmp_home = "/tmp/ave-test-agents-home"
+  vim.fn.delete(tmp_home, "rf")
+  vim.fn.mkdir(tmp_home, "p")
+  local old_home, old_xdg = vim.env.HOME, vim.env.XDG_CONFIG_HOME
+  vim.env.HOME = tmp_home
+  vim.env.XDG_CONFIG_HOME = tmp_home .. "/.config"
+
+  check("adapters rejects path traversal", adapters.get("../bad") == nil)
+  for _, name in ipairs({ "agy", "cursor-agent", "omp", "opencode" }) do
+    local a = adapters.get(name)
+    check("adapter loads " .. name, a ~= nil and type(a.spec) == "function" and type(a.install) == "function")
+    check("config registers " .. name, cfg.agents[name] ~= nil and cfg.agents[name].cmd[1] == name)
+    local sp, err = a.spec(sess, cfg)
+    check(name .. " requires install before spec", sp == nil and tostring(err):find(":Ave install " .. name, 1, true) ~= nil, err)
+  end
+
+  -- 预置已有 MCP 配置，验证 install 只增改 ave 条目且保留其他配置
+  adapters.write_json(tmp_home .. "/.cursor/mcp.json", { mcpServers = { keep = { command = "echo" } } })
+  adapters.write_json(tmp_home .. "/.omp/agent/mcp.json", { mcpServers = { keep = { command = "echo" } } })
+  adapters.write_json(tmp_home .. "/.config/opencode/opencode.json", { mcp = { servers = { keep = { type = "local", command = { "echo" } } } } })
+
+  -- agy
+  local agy = adapters.get("agy")
+  local agy_dir, aerr = agy.install(cfg)
+  check("agy install writes plugin dir", agy_dir ~= nil and vim.fn.filereadable(agy_dir .. "/plugin.json") == 1 and vim.fn.filereadable(agy_dir .. "/mcp_config.json") == 1 and vim.fn.filereadable(agy_dir .. "/rules/AGENTS.md") == 1, aerr)
+  local agy_spec = agy.spec(sess, cfg)
+  check("agy spec runs agy", agy_spec and agy_spec.cmd[1] == "agy")
+  if vim.fn.executable("agy") == 1 then
+    local v = vim.system({ "agy", "plugin", "validate", "--strict", agy_dir }, { text = true }):wait()
+    check("agy plugin passes strict validate", v.code == 0, (v.stdout or "") .. (v.stderr or ""))
+  end
+
+  -- cursor-agent
+  local cur = adapters.get("cursor-agent")
+  local cur_path, cerr = cur.install(cfg)
+  local cur_cfg = adapters.read_json(cur_path)
+  check("cursor-agent install preserves existing mcp", cur_cfg and cur_cfg.mcpServers.keep ~= nil and cur_cfg.mcpServers.ave ~= nil, cerr)
+  check("cursor-agent install writes rule", vim.fn.filereadable(tmp_home .. "/.cursor/rules/ave.mdc") == 1)
+  local cur_spec = cur.spec(sess, cfg)
+  check("cursor-agent spec appends --approve-mcps", cur_spec and table.concat(cur_spec.cmd, " "):find("--approve-mcps", 1, true) ~= nil)
+  local cur_cfg2 = vim.deepcopy(cfg)
+  cur_cfg2.agents["cursor-agent"].cmd = { "cursor-agent", "--approve-mcps", "--force" }
+  local cur_spec2 = cur.spec(sess, cur_cfg2)
+  local _, approve_cnt = table.concat(cur_spec2.cmd, " "):gsub("%-%-approve%-mcps", "")
+  check("cursor-agent does not duplicate --approve-mcps", approve_cnt == 1, table.concat(cur_spec2.cmd, " "))
+
+  -- omp
+  local omp = adapters.get("omp")
+  local omp_path, oerr = omp.install(cfg)
+  local omp_cfg = adapters.read_json(omp_path)
+  check("omp install preserves existing mcp", omp_cfg and omp_cfg.mcpServers.keep ~= nil and omp_cfg.mcpServers.ave ~= nil, oerr)
+  local omp_spec = omp.spec(sess, cfg)
+  local omp_joined = omp_spec and table.concat(omp_spec.cmd, " ") or ""
+  check("omp spec carries directive", omp_joined:find("--append-system-prompt", 1, true) ~= nil and omp_joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil)
+
+  -- opencode
+  local oc = adapters.get("opencode")
+  local oc_path, ocerr = oc.install(cfg)
+  local oc_cfg = adapters.read_json(oc_path)
+  check("opencode install writes v2 local mcp and keeps existing", oc_cfg and oc_cfg.mcp.servers.keep ~= nil and oc_cfg.mcp.servers.ave.type == "local" and oc_cfg.mcp.servers.ave.command[1] == cfg.node, ocerr)
+  local oc_spec = oc.spec(sess, cfg)
+  check("opencode spec appends --standalone", oc_spec and table.concat(oc_spec.cmd, " "):find("--standalone", 1, true) ~= nil)
+  local oc_cfg2 = vim.deepcopy(cfg)
+  oc_cfg2.agents.opencode.cmd = { "opencode", "--server", "http://127.0.0.1:4096" }
+  local oc_spec2 = oc.spec(sess, oc_cfg2)
+  check("opencode respects explicit --server", oc_spec2 and table.concat(oc_spec2.cmd, " "):find("--standalone", 1, true) == nil)
+
+  -- 损坏 JSON 不覆盖
+  vim.fn.writefile({ "{ broken json" }, tmp_home .. "/.omp/agent/mcp.json")
+  local bad_ok, bad_err = omp.install(cfg)
+  check("install refuses corrupt json", bad_ok == nil and tostring(bad_err):find("cannot parse", 1, true) ~= nil, bad_err)
+
+  vim.env.HOME = old_home
+  vim.env.XDG_CONFIG_HOME = old_xdg
+  vim.fn.delete(tmp_home, "rf")
+end
+
 -- 自定义 flag：cmd 原样带下去，只配一个 agent 不能把其他 agent 抹掉
 do
   local cfgmod = require("ave.config")

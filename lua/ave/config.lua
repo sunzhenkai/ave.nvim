@@ -15,6 +15,10 @@ M.defaults = {
     claude = { cmd = { "claude" } },
     codex = { cmd = { "codex" } },
     pi = { cmd = { "pi" } },
+    agy = { cmd = { "agy" } },
+    ["cursor-agent"] = { cmd = { "cursor-agent" } },
+    omp = { cmd = { "omp" } },
+    opencode = { cmd = { "opencode" } },
   },
 }
 
