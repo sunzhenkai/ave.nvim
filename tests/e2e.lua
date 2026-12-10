@@ -131,11 +131,11 @@ do
   check("setup resets agents", cfgmod.get().agents.codex.cmd[1] == "codex" and #cfgmod.get().agents.claude.cmd == 1)
   -- keys 同理：只改一个不能把其余置空
   local k = cfgmod.setup({ keys = { toggle = "<leader>cA" } })
-  check("partial keys keeps the rest", k.keys.toggle == "<leader>cA" and k.keys.back == "<leader>a[", vim.inspect(k.keys))
+  check("partial keys keeps the rest", k.keys.toggle == "<leader>cA" and k.keys.back == "<leader>a[" and k.keys.next == "<leader>aj" and k.keys.prev == "<leader>ak", vim.inspect(k.keys))
   require("ave").setup({})
 end
 
--- 键位真的挂上了：visual 三个发送键、normal 两个
+-- 键位真的挂上了：visual 三个发送键、normal 发送/问答/导航键
 do
   -- nvim_get_keymap 里的 lhs 已经展开成实际按键（<leader> 会变成逗号/反斜杠）
   local function has_map(mode, lhs)
@@ -153,6 +153,8 @@ do
   check("normal send mapped", has_map("n", "<leader>as"))
   check("visual ask mapped", has_map("x", "<leader>aq"))
   check("normal ask mapped", has_map("n", "<leader>aq"))
+  check("normal next mapped", has_map("n", "<leader>aj"))
+  check("normal prev mapped", has_map("n", "<leader>ak"))
 end
 
 -- 面板键位：Esc 只透传给 agent，跨窗口用 <C-h/j/k/l>
@@ -273,9 +275,14 @@ local function tour_items()
   return items
 end
 do
+  local long_dir = "/tmp/ave-tour-very-long-directory-segment-test/nested"
+  local long_file = long_dir .. "/sample_target.lua"
+  vim.fn.mkdir(long_dir, "p")
+  vim.fn.writefile({ "local x = 1", "local y = 2", "local z = 3" }, long_file)
+
   local r = T.set({
     { file = "lua/ave/config.lua", line = 5, note = "默认配置入口" },
-    { file = "lua/ave/state.lua", line = 10, end_line = 20, note = "socket 路径" },
+    { file = long_file, line = 2, note = "长路径目标" },
     { file = "lua/ave/ui/layout.lua", line = 30, note = "布局" },
   }, "自检导览")
   check("tour sets blocks", r and r.count == 3, r)
@@ -296,24 +303,59 @@ do
   local built = T.items()
   check("tour lists blocks", #built == 3 and built[1].text:match("%[1%]") ~= nil, #built)
   check("tour marks current", built[1].text:match("^▶") ~= nil and built[2].text:match("^▶") == nil)
-  local widths = {}
+  local real_paths_ok = true
   for _, it in ipairs(built) do
-    widths[#it.filename] = true
+    if it.filename:find("…", 1, true) or it.filename:match("%s+$") then
+      real_paths_ok = false
+    end
   end
-  check("tour filenames equal width", vim.tbl_count(widths) == 1, vim.inspect(vim.tbl_keys(widths)))
+  check("tour items keep real filenames without ellipsis", real_paths_ok, vim.inspect(built))
+  local has_ellipsis_buf = false
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(b):find("…", 1, true) then
+      has_ellipsis_buf = true
+    end
+  end
+  check("tour creates no ellipsis ghost buffer", not has_ellipsis_buf)
+  local display_widths = {}
+  local qf_lines = qf ~= 0 and vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(qf), 0, -1, false) or {}
+  for _, l in ipairs(qf_lines) do
+    local col = l:match("^([^|]*)|")
+    if col then
+      display_widths[vim.fn.strdisplaywidth(col)] = true
+    end
+  end
+  check("tour rendered filenames equal display width", vim.tbl_count(display_widths) == 1, vim.inspect(qf_lines))
+  check("tour rendered long path truncated for display", qf_lines[2] and qf_lines[2]:find("…", 1, true) ~= nil, qf_lines[2])
   check("tour note pinned", #vim.api.nvim_buf_get_extmarks(
     vim.fn.bufnr(vim.fn.fnamemodify("lua/ave/config.lua", ":p")),
     vim.api.nvim_create_namespace("ave_note"), 0, -1, {}
   ) == 1)
-  local mapped = false
+  local qf_maps = {}
   if qf ~= 0 then
     for _, m in ipairs(vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(qf), "n")) do
-      mapped = mapped or m.lhs == "<CR>"
+      qf_maps[m.lhs] = true
     end
   end
-  check("tour list enter mapped", qf ~= 0 and mapped)
-  check("tour enter jumps and marks", qf ~= 0 and vim.api.nvim_win_call(qf, function() return T.enter() end) ~= nil)
+  check("tour list enter mapped", qf ~= 0 and qf_maps["<CR>"] == true)
+  check("tour list double-click mapped", qf ~= 0 and qf_maps["<2-LeftMouse>"] == true)
+  check("tour list j/k mapped", qf ~= 0 and qf_maps["j"] == true and qf_maps["k"] == true and qf_maps["<Down>"] == true and qf_maps["<Up>"] == true)
+  check("tour enter jumps and marks", qf ~= 0 and vim.api.nvim_win_call(qf, function() return T.enter(2) end) ~= nil and T.idx == 2)
+  check("tour enter opens real long path", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(T.win)) == long_file)
+  check("tour loclist idx follows highlight", vim.fn.getloclist(T.win, { idx = 0 }).idx == 2, vim.fn.getloclist(T.win, { idx = 0 }).idx)
   check("tour list selection follows", qf ~= 0 and vim.api.nvim_win_get_cursor(qf)[1] == T.idx)
+
+  -- 在列表窗口里按 j/k 换行直接触发跳转，且焦点留在列表窗口、QuickFixLine idx 同步切换
+  vim.api.nvim_set_current_win(qf)
+  local mnext = T.move(1)
+  check("tour list j moves and jumps", mnext and T.idx == 3 and vim.api.nvim_get_current_win() == qf)
+  check("tour list j updates code window", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(T.win)), ":t") == "layout.lua")
+  check("tour list j updates loclist idx", vim.fn.getloclist(T.win, { idx = 0 }).idx == 3)
+  local mprev = T.move(-1)
+  check("tour list k moves and jumps", mprev and T.idx == 2 and vim.api.nvim_get_current_win() == qf)
+  check("tour list k updates loclist idx", vim.fn.getloclist(T.win, { idx = 0 }).idx == 2)
+  vim.api.nvim_set_current_win(T.win)
+
   vim.api.nvim_win_set_cursor(qf, { 2, 0 })
   check("tour step continues from selection", T.step(1) and T.idx == 3)
   check("tour next edge", select(2, T.step(1)) == "already at the last block")
@@ -338,6 +380,36 @@ do
     end
   end
   check("tour cleared", T.active() == false and left == 0, left)
+  pcall(vim.fn.delete, "/tmp/ave-tour-very-long-directory-segment-test", "rf")
+end
+
+-- 路径列表窗口：j/k 换行直接跳转、QuickFixLine idx 同步、双击/<CR> 映射且与 tour 不串台
+do
+  ex.reset()
+  E.open({ file = "lua/ave/config.lua", line = 5, title = "cfg" })
+  E.open({ file = "lua/ave/state.lua", line = 2, title = "state" })
+  E.open({ file = "lua/ave/ui/layout.lua", line = 9, title = "layout" })
+  ex.goto(1)
+  local ll = ex.loclist()
+  local pqf = vim.api.nvim_get_current_win()
+  check("path list opens in qf window", ll and vim.bo[vim.api.nvim_win_get_buf(pqf)].buftype == "quickfix")
+  check("path list initial loclist idx", vim.fn.getloclist(ex.win, { idx = 0 }).idx == 1)
+  local pmaps = {}
+  for _, m in ipairs(vim.api.nvim_buf_get_keymap(vim.api.nvim_win_get_buf(pqf), "n")) do
+    pmaps[m.lhs] = true
+  end
+  check("path list keys mapped", pmaps["j"] and pmaps["k"] and pmaps["<CR>"] and pmaps["<2-LeftMouse>"])
+  local pnext = ex.move(1)
+  check("path list j jumps and keeps focus", pnext and ex.idx == 2 and vim.api.nvim_get_current_win() == pqf)
+  check("path list j updates code window", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(ex.win)), ":t") == "state.lua")
+  check("path list j updates loclist idx", vim.fn.getloclist(ex.win, { idx = 0 }).idx == 2)
+  local pprev = ex.move(-1)
+  check("path list k jumps and keeps focus", pprev and ex.idx == 1 and vim.api.nvim_get_current_win() == pqf)
+  check("path list k updates loclist idx", vim.fn.getloclist(ex.win, { idx = 0 }).idx == 1)
+  local penter = ex.enter(3)
+  check("path list enter jumps and focuses code", penter and ex.idx == 3 and vim.api.nvim_get_current_win() == ex.win)
+  check("path list enter updates loclist idx", vim.fn.getloclist(ex.win, { idx = 0 }).idx == 3)
+  pcall(vim.cmd, "lclose")
 end
 
 -- 全屏：面板 buffer 进独立 tab，退出后原布局还在

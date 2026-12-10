@@ -27,6 +27,7 @@ function M.push(p, res)
   end
   M.stack[#M.stack + 1] = e
   M.idx = #M.stack
+  M.sync()
 end
 
 function M.current()
@@ -38,7 +39,7 @@ function M.entries()
 end
 
 function M.reset()
-  M.stack, M.idx = {}, 0
+  M.stack, M.idx, M.win = {}, 0, nil
 end
 
 local function store_path()
@@ -70,45 +71,27 @@ function M.load()
   return #M.stack > 0
 end
 
-local function jump(e)
-  return function()
-    require("ave.editor").open({
-      file = e.file,
-      line = e.line,
-      end_line = e.end_line,
-      from_path = true,
-      focus = true,
-    })
-    return { ok = true, index = M.idx, total = #M.stack, file = e.file, line = e.line }
+local function qf_win()
+  if M.win and vim.api.nvim_win_is_valid(M.win) then
+    local info = vim.fn.getloclist(M.win, { winid = 0, title = 0 })
+    if info.winid and info.winid ~= 0 and vim.api.nvim_win_is_valid(info.winid) and info.title == "ave path" then
+      return info.winid
+    end
+  end
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if vim.bo[vim.api.nvim_win_get_buf(w)].buftype == "quickfix" then
+      if vim.fn.getloclist(w, { title = 0 }).title == "ave path" then
+        return w
+      end
+    end
   end
 end
 
-function M.goto(i)
-  if i < 1 or i > #M.stack then
-    return nil, ("index out of range: %d (1..%d)"):format(i, #M.stack)
-  end
-  M.idx = i
-  return jump(M.stack[i])()
+local function in_path_list()
+  return vim.bo.buftype == "quickfix" and vim.fn.getloclist(0, { title = 0 }).title == "ave path"
 end
 
-function M.back()
-  if M.idx <= 1 then
-    return nil, "already at the first step"
-  end
-  return M.goto(M.idx - 1)
-end
-
-function M.forward()
-  if M.idx >= #M.stack then
-    return nil, "already at the last step"
-  end
-  return M.goto(M.idx + 1)
-end
-
-function M.loclist()
-  if #M.stack == 0 then
-    return nil, "path is empty"
-  end
+function M.items()
   local items = {}
   for i, e in ipairs(M.stack) do
     items[i] = {
@@ -118,8 +101,145 @@ function M.loclist()
       text = (e.title and (e.title .. " ") or "") .. (i == M.idx and "[current]" or ""),
     }
   end
-  vim.fn.setloclist(0, {}, "r", { title = "ave path", items = items })
-  vim.cmd("lopen")
+  return items
+end
+
+local function map_list_keys()
+  local qw = qf_win()
+  local qbuf = qw and vim.api.nvim_win_get_buf(qw) or nil
+  if not qbuf or vim.b[qbuf].ave_list_kind == "path" then
+    return
+  end
+  vim.b[qbuf].ave_list_kind = "path"
+  local opts = { buffer = qbuf, nowait = true, silent = true }
+  for _, key in ipairs({ "<CR>", "o" }) do
+    vim.keymap.set("n", key, function()
+      M.enter()
+    end, opts)
+  end
+  vim.keymap.set("n", "<2-LeftMouse>", function()
+    local pos = vim.fn.getmousepos()
+    local row = (pos.winid == vim.api.nvim_get_current_win() and pos.line >= 1) and pos.line or vim.fn.line(".")
+    M.enter(row)
+  end, opts)
+  for _, key in ipairs({ "j", "<Down>" }) do
+    vim.keymap.set("n", key, function()
+      M.move(vim.v.count1)
+    end, opts)
+  end
+  for _, key in ipairs({ "k", "<Up>" }) do
+    vim.keymap.set("n", key, function()
+      M.move(-vim.v.count1)
+    end, opts)
+  end
+end
+
+function M.sync()
+  local win = M.win
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return
+  end
+  if vim.fn.getloclist(win, { title = 0 }).title ~= "ave path" then
+    return
+  end
+  vim.api.nvim_win_call(win, function()
+    vim.fn.setloclist(0, {}, "r", {
+      title = "ave path",
+      items = M.items(),
+      idx = M.idx,
+      quickfixtextfunc = "",
+    })
+  end)
+  map_list_keys()
+  local qw = qf_win()
+  if qw and M.idx >= 1 and M.idx <= #M.stack then
+    pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
+  end
+end
+
+local function jump(e, focus)
+  require("ave.editor").open({
+    file = e.file,
+    line = e.line,
+    end_line = e.end_line,
+    from_path = true,
+    focus = focus,
+  })
+  M.sync()
+  return { ok = true, index = M.idx, total = #M.stack, file = e.file, line = e.line }
+end
+
+function M.goto(i, opts)
+  i = tonumber(i)
+  if not i or i < 1 or i > #M.stack then
+    return nil, ("index out of range: %s (1..%d)"):format(tostring(i), #M.stack)
+  end
+  M.idx = i
+  local focus = not opts or opts.focus ~= false
+  return jump(M.stack[i], focus)
+end
+
+function M.back()
+  if M.idx <= 1 then
+    return nil, "already at the first step"
+  end
+  return M.goto(M.idx - 1, { focus = not in_path_list() })
+end
+
+function M.forward()
+  if M.idx >= #M.stack then
+    return nil, "already at the last step"
+  end
+  return M.goto(M.idx + 1, { focus = not in_path_list() })
+end
+
+function M.enter(row)
+  if not in_path_list() then
+    return nil, "not in the path list"
+  end
+  local i = tonumber(row) or vim.fn.line(".")
+  return M.goto(i, { focus = true })
+end
+
+function M.move(delta)
+  if #M.stack == 0 or not in_path_list() then
+    return nil, "not in the path list"
+  end
+  local cur = vim.fn.line(".")
+  local target = math.min(math.max(cur + (tonumber(delta) or 0), 1), #M.stack)
+  if target == cur and target == M.idx then
+    local e = M.stack[M.idx]
+    return { ok = true, index = M.idx, total = #M.stack, file = e.file, line = e.line }
+  end
+  return M.goto(target, { focus = false })
+end
+
+function M.loclist()
+  if #M.stack == 0 then
+    return nil, "path is empty"
+  end
+  local work = require("ave.ui.layout").work_win()
+  if not (work and vim.api.nvim_win_is_valid(work)) then
+    work = vim.api.nvim_get_current_win()
+  end
+  M.win = work
+  vim.api.nvim_win_call(work, function()
+    vim.fn.setloclist(0, {}, "r", {
+      title = "ave path",
+      items = M.items(),
+      idx = M.idx,
+      quickfixtextfunc = "",
+    })
+    vim.cmd("lopen")
+  end)
+  local qw = qf_win()
+  if qw then
+    vim.api.nvim_set_current_win(qw)
+    if M.idx >= 1 and M.idx <= #M.stack then
+      pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
+    end
+  end
+  map_list_keys()
   return { ok = true, total = #M.stack, index = M.idx }
 end
 

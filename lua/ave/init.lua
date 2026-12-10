@@ -72,6 +72,8 @@ function M.setup(opts)
       { cfg.keys.toggle, "pick", "ave: pick and start agent" },
       { cfg.keys.back, "back", "ave: path back" },
       { cfg.keys.forward, "forward", "ave: path forward" },
+      { cfg.keys.prev, "back", "ave: path back" },
+      { cfg.keys.next, "forward", "ave: path forward" },
       { cfg.keys.path, "path", "ave: path list" },
       { cfg.keys.full, "full", "ave: agent panel fullscreen" },
       { cfg.keys.ref, "ref", "ave: send file:line reference to agent" },

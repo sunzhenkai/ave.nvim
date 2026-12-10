@@ -91,9 +91,11 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 | 键 | 动作 |
 |---|---|
 | `<leader>aa` | 打开 agent 选择浮窗，选完启动并把光标交给它 |
-| `<leader>a[` | 路径后退 |
-| `<leader>a]` | 路径前进 |
+| `<leader>a[` / `<leader>ak` | 路径后退 / 导览上一块 |
+| `<leader>a]` / `<leader>aj` | 路径前进 / 导览下一块 |
 | `<leader>al` | 路径 loclist |
+| `j` / `k`（跳转列表内） | 换行并直接跳转到对应位置（焦点留在列表内，高亮行同步切换） |
+| `<CR>` / `o` / 双击（跳转列表内） | 跳转到该行对应位置并切回代码窗口 |
 | `<leader>aF` | 面板全屏（独立 tab，原分屏布局不动） |
 | `<leader>ag` | 导览下一块；`3<leader>ag` 直达第 3 块（无计数时提示输入） |
 | `<leader>as` | 把选中的行原文贴进 Agent 输入框，焦点留在编辑器（normal 下取当前行） |

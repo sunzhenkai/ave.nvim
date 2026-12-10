@@ -87,9 +87,11 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 | Key | Action |
 |---|---|
 | `<leader>aa` | Open the agent picker, start the chosen agent, hand it the cursor |
-| `<leader>a[` | Path back |
-| `<leader>a]` | Path forward |
+| `<leader>a[` / `<leader>ak` | Path back / previous tour block |
+| `<leader>a]` / `<leader>aj` | Path forward / next tour block |
 | `<leader>al` | Path loclist |
+| `j` / `k` (in jump list) | Move and jump directly to that entry (keeps focus in list, syncs highlight) |
+| `<CR>` / `o` / double-click (in jump list) | Jump to that entry and focus the code window |
 | `<leader>aF` | Fullscreen the panel (own tab, existing splits untouched) |
 | `<leader>ag` | Next tour block; `3<leader>ag` jumps to block 3 (prompts for a number without a count) |
 | `<leader>as` | Paste the selected lines into the agent prompt, focus stays in the editor (cursor line in normal mode) |

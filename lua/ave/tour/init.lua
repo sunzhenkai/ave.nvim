@@ -59,9 +59,18 @@ end
 
 -- 列表窗口（lopen 开的那个），没有就 nil
 local function qf_win()
+  if M.win and vim.api.nvim_win_is_valid(M.win) then
+    local info = vim.fn.getloclist(M.win, { winid = 0, title = 0 })
+    if info.winid and info.winid ~= 0 and vim.api.nvim_win_is_valid(info.winid) and (info.title or ""):match("^ave tour") then
+      return info.winid
+    end
+  end
   for _, w in ipairs(vim.api.nvim_list_wins()) do
     if vim.bo[vim.api.nvim_win_get_buf(w)].buftype == "quickfix" then
-      return w
+      local title = vim.fn.getloclist(w, { title = 0 }).title or ""
+      if title:match("^ave tour") then
+        return w
+      end
     end
   end
 end
@@ -160,22 +169,54 @@ end
 
 local NAME_W = 34
 
--- 路径太长会把描述挤没：中间省略成 …，再补空格让所有行等宽
+-- 路径太长会把描述挤没：中间省略成 …，再按显示宽度补空格让所有行等宽
 local function shortpath(rel)
-  if #rel > NAME_W then
+  local w = vim.fn.strdisplaywidth(rel)
+  if w > NAME_W then
     local dir, base = rel:match("^(.*)/([^/]+)$")
-    if dir and #base + 4 < NAME_W then
-      rel = dir:sub(1, NAME_W - #base - 4) .. "…/" .. base
+    local base_w = base and vim.fn.strdisplaywidth(base) or 0
+    if dir and base_w + 3 < NAME_W then
+      local prefix_w = NAME_W - base_w - 2
+      local prefix = vim.fn.strcharpart(dir, 0, prefix_w)
+      while vim.fn.strdisplaywidth(prefix) > prefix_w and #prefix > 0 do
+        prefix = vim.fn.strcharpart(prefix, 0, vim.fn.strchars(prefix) - 1)
+      end
+      rel = prefix .. "…/" .. base
     else
-      rel = "…" .. rel:sub(-(NAME_W - 1))
+      local keep = NAME_W - 1
+      local total = vim.fn.strchars(rel)
+      local tail = vim.fn.strcharpart(rel, math.max(0, total - keep))
+      while vim.fn.strdisplaywidth(tail) > keep and #tail > 0 do
+        tail = vim.fn.strcharpart(tail, 1)
+      end
+      rel = "…" .. tail
     end
+    w = vim.fn.strdisplaywidth(rel)
   end
-  return rel .. string.rep(" ", NAME_W - #rel)
+  return rel .. string.rep(" ", math.max(0, NAME_W - w))
 end
 
--- 列表行：▶ 标当前块，描述放最后
-function M.items()
+-- 展示格式走 quickfixtextfunc，避免把省略号/尾空格塞进 filename 制造假路径 buffer
+local function format_list(info)
   local root = st.root or vim.fn.getcwd()
+  local list = vim.fn.getloclist(info.winid, { id = info.id, items = 1 }).items or {}
+  local out = {}
+  for i = info.start_idx, info.end_idx do
+    local it = list[i]
+    if it then
+      local full = (it.bufnr and it.bufnr > 0) and vim.api.nvim_buf_get_name(it.bufnr) or ""
+      if full == "" and M.list[i] then
+        full = M.list[i].file
+      end
+      local rel = (full ~= "" and vim.fs.relpath(root, full)) or full
+      out[#out + 1] = shortpath(rel) .. "|" .. tostring(it.lnum or 0) .. "| " .. (it.text or "")
+    end
+  end
+  return out
+end
+
+-- 列表行：filename 保留真实路径，▶ 标当前块，描述放最后
+function M.items()
   local items = {}
   for _, b in ipairs(M.list) do
     local where = ("[%d] L%d"):format(b.index, b.line)
@@ -183,62 +224,90 @@ function M.items()
       where = where .. ("-%d"):format(b.end_line)
     end
     items[#items + 1] = {
-      filename = shortpath(vim.fs.relpath(root, b.file) or b.file),
+      filename = b.file,
       lnum = b.line,
+      end_lnum = b.end_line,
       text = (b.index == M.idx and "▶ " or "  ") .. where .. "  " .. (b.note or ""):gsub("\n", " "),
     }
   end
   return items
 end
 
--- 列表窗口里的回车必须先被我们接住，原生跳转不会打 extmark、也不联动
+-- 列表窗口里的回车、双击、上下换行都由我们接住：避免原生跳转绕过高亮/extmark/联动
 local function map_list_keys()
-  local qbuf = nil
-  for _, w in ipairs(vim.api.nvim_list_wins()) do
-    if vim.bo[vim.api.nvim_win_get_buf(w)].buftype == "quickfix" then
-      qbuf = vim.api.nvim_win_get_buf(w)
-    end
-  end
-  if not qbuf or vim.b[qbuf].ave_tour_keys then
+  local qw = qf_win()
+  local qbuf = qw and vim.api.nvim_win_get_buf(qw) or nil
+  if not qbuf or vim.b[qbuf].ave_list_kind == "tour" then
     return
   end
-  vim.b[qbuf].ave_tour_keys = true
+  vim.b[qbuf].ave_list_kind = "tour"
+  local opts = { buffer = qbuf, nowait = true, silent = true }
   for _, key in ipairs({ "<CR>", "o" }) do
-    vim.api.nvim_buf_set_keymap(qbuf, "n", key, "", {
-      nowait = true,
-      silent = true,
-      callback = function()
-        M.enter()
-      end,
-    })
+    vim.keymap.set("n", key, function()
+      M.enter()
+    end, opts)
+  end
+  vim.keymap.set("n", "<2-LeftMouse>", function()
+    local pos = vim.fn.getmousepos()
+    local row = (pos.winid == vim.api.nvim_get_current_win() and pos.line >= 1) and pos.line or vim.fn.line(".")
+    M.enter(row)
+  end, opts)
+  for _, key in ipairs({ "j", "<Down>" }) do
+    vim.keymap.set("n", key, function()
+      M.move(vim.v.count1)
+    end, opts)
+  end
+  for _, key in ipairs({ "k", "<Up>" }) do
+    vim.keymap.set("n", key, function()
+      M.move(-vim.v.count1)
+    end, opts)
   end
 end
 
--- 在列表里回车：走 M.goto 才能拿到高亮和 ▶ 联动，原生跳转不会打 extmark
-function M.enter()
+-- 在列表里回车或双击：走 M.goto 才能拿到高亮和 ▶ 联动，并把焦点切回代码窗口
+function M.enter(row)
   if vim.bo.buftype ~= "quickfix" then
     return nil, "not in the tour list"
   end
-  local i = vim.fn.line(".")
-  vim.api.nvim_set_current_win(M.win)
+  local i = tonumber(row) or vim.fn.line(".")
+  if M.win and vim.api.nvim_win_is_valid(M.win) then
+    vim.api.nvim_set_current_win(M.win)
+  end
   return M.goto(i)
 end
 
--- 跳块后同步列表里的 ▶ 标记，不重开窗口
+-- 在列表里 j/k 换行后直接触发跳转，焦点留在列表窗口方便连续浏览
+function M.move(delta)
+  if not M.active() or vim.bo.buftype ~= "quickfix" then
+    return nil, "not in the tour list"
+  end
+  local cur = vim.fn.line(".")
+  local target = math.min(math.max(cur + (tonumber(delta) or 0), 1), #M.list)
+  if target == cur and target == M.idx then
+    return { index = M.idx, total = #M.list, file = M.list[M.idx].file, line = M.list[M.idx].line, note = M.list[M.idx].note }
+  end
+  return M.goto(target)
+end
+
+-- 跳块后同步列表里的 ▶ 标记与 QuickFixLine 高亮位置，不重开窗口
 function M.sync()
   local win = M.win
   if not (win and vim.api.nvim_win_is_valid(win)) then
     return
   end
   vim.api.nvim_win_call(win, function()
-    vim.fn.setloclist(0, {}, "r", { title = "ave tour" .. (M.title and (" · " .. M.title) or ""), items = M.items() })
+    vim.fn.setloclist(0, {}, "r", {
+      title = "ave tour" .. (M.title and (" · " .. M.title) or ""),
+      items = M.items(),
+      idx = M.idx,
+      quickfixtextfunc = format_list,
+    })
   end)
   map_list_keys()
   -- 列表选中行跟着当前块走（setloclist 会把 qf 光标弹回第一行）
-  for _, w in ipairs(vim.api.nvim_list_wins()) do
-    if vim.bo[vim.api.nvim_win_get_buf(w)].buftype == "quickfix" then
-      pcall(vim.api.nvim_win_set_cursor, w, { M.idx, 0 })
-    end
+  local qw = qf_win()
+  if qw then
+    pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end
 end
 
@@ -258,12 +327,18 @@ function M.show()
     vim.fn.setloclist(0, {}, " ", {
       title = "ave tour" .. (M.title and (" · " .. M.title) or ""),
       items = items,
+      idx = M.idx,
+      quickfixtextfunc = format_list,
     })
     vim.cmd("lopen")
   end)
   -- lopen 会把焦点拽到列表里；焦点还给代码窗口，列表只作参考
   vim.api.nvim_set_current_win(work)
   map_list_keys()
+  local qw = qf_win()
+  if qw then
+    pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
+  end
   return { count = #items, index = M.idx }
 end
 
