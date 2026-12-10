@@ -16,7 +16,7 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 
 - 探索路径栈可用，按工作区落盘（`stdpath("state")/ave/path-<hash>.json`），重开 nvim 能接着走。
 - 编辑器联动按意图智能触发：调研和改代码过程中的普通读写不自动跳编辑器；梳理跨文件调用链/流程时交付前主动推送导览，定位单个实现时主动跳转；明确禁止 ave 或编辑器操作时优先遵守。
-- 业务导览（tour）：梳理跨文件流程或需要走读时，Agent 一次给出排好序的跳转块（文件 + 行范围 + 解释），人按块往前走，`3<leader>ag` 直达第 3 块。
+- 业务导览（tour）：梳理跨文件流程或需要走读时，Agent 一次给出排好序的跳转块（文件 + 行范围 + 解释），支持按 `depth` 缩进表达多层嵌套逻辑；上下默认同层级跳转，`h` / `l` 进出父子节点，`3<leader>ag` 直达第 3 块。
 - 三个 Agent 都只通过主动工具调用操作编辑器；Pi 需要先运行 `:Ave install pi`。
 
 ## 安装
@@ -73,8 +73,10 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave toggle           " 开着就关，没开就按默认 agent 起
 :Ave stop             " 结束当前 agent 进程
 :Ave status           " 看 helper / socket / 会话状态
-:Ave back             " 沿探索路径后退一步
-:Ave forward          " 前进一步
+:Ave back             " 沿探索路径后退一步（导览激活时为同层级上一块）
+:Ave forward          " 前进一步（导览激活时为同层级下一块）
+:Ave parent           " 导览回到父节点
+:Ave child            " 导览进入第一个子节点
 :Ave path             " 路径扔进 loclist，可跳选
 :Ave send             " 把当前行原文贴进 Agent（:Ave send focus 贴完切过去）
 :Ave ref              " 把 @file:Lx-Ly 引用贴进 Agent
@@ -91,10 +93,13 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 | 键 | 动作 |
 |---|---|
 | `<leader>aa` | 打开 agent 选择浮窗，选完启动并把光标交给它 |
-| `<leader>a[` / `<leader>ak` | 路径后退 / 导览上一块 |
-| `<leader>a]` / `<leader>aj` | 路径前进 / 导览下一块 |
-| `<leader>al` | 路径 loclist |
-| `j` / `k`（跳转列表内） | 换行并直接跳转到对应位置（焦点留在列表内，高亮行同步切换） |
+| `<leader>a[` / `<leader>ak` | 路径后退 / 导览同层级上一块 |
+| `<leader>a]` / `<leader>aj` | 路径前进 / 导览同层级下一块 |
+| `<leader>ah` | 导览进入父节点 |
+| `<leader>al` | 导览进入子节点 |
+| `<leader>ap` | 路径 loclist |
+| `j` / `k`（跳转列表内） | 同层级换行并直接跳转到对应位置（焦点留在列表内，高亮行同步切换） |
+| `h` / `l`（导览列表内） | 进入父节点 / 进入子节点并直接跳转（焦点留在列表内） |
 | `<CR>` / `o` / 双击（跳转列表内） | 跳转到该行对应位置并切回代码窗口 |
 | `<leader>aF` | 面板全屏（独立 tab，原分屏布局不动） |
 | `<leader>ag` | 导览下一块；`3<leader>ag` 直达第 3 块（无计数时提示输入） |

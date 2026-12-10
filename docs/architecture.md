@@ -42,7 +42,7 @@ NDJSON，一行一条 JSON-RPC 2.0 消息。请求带 `params.session`，便于�
 
 方法白名单（`bridge/router.lua`）：`ping`、`editor.context`、`editor.open`、`editor.highlight`、
 `editor.lsp`、`explore.path`、`explore.back`、`explore.forward`、
-`tour.set`、`tour.next`、`tour.prev`、`tour.goto`、`tour.clear`。
+`tour.set`、`tour.next`、`tour.prev`、`tour.parent`、`tour.child`、`tour.goto`、`tour.clear`。
 不存在 method 通配、没有 `nvim_exec_lua` 入口。
 
 ## 实现约束（踩过的）

@@ -54,7 +54,7 @@ function M.goto(i)
   M.idx = i
   pin(res, b.note)
   M.sync()
-  return { index = i, total = #M.list, file = res.file or b.file, line = res.line, note = b.note }
+  return { index = i, total = #M.list, depth = b.depth or 0, file = res.file or b.file, line = res.line, note = b.note }
 end
 
 -- 列表窗口（lopen 开的那个），没有就 nil
@@ -87,18 +87,106 @@ function M.selected()
   end
 end
 
+local function depth_of(i)
+  return (M.list[i] and M.list[i].depth) or 0
+end
+
+local function has_children(i)
+  return M.list[i + 1] ~= nil and depth_of(i + 1) > depth_of(i)
+end
+
+local function parent_of(i)
+  local d = depth_of(i)
+  if d <= 0 then
+    return nil
+  end
+  for k = i - 1, 1, -1 do
+    if depth_of(k) == d - 1 then
+      return k
+    end
+  end
+end
+
+local function first_child_of(i)
+  if has_children(i) then
+    return i + 1
+  end
+end
+
+-- 同层级兄弟跳转：遇到更浅层级说明已离开当前父节点子树，立刻停止
+local function next_sibling_of(i)
+  local d = depth_of(i)
+  for k = i + 1, #M.list do
+    local kd = depth_of(k)
+    if kd < d then
+      return nil
+    end
+    if kd == d then
+      return k
+    end
+  end
+end
+
+local function prev_sibling_of(i)
+  local d = depth_of(i)
+  for k = i - 1, 1, -1 do
+    local kd = depth_of(k)
+    if kd < d then
+      return nil
+    end
+    if kd == d then
+      return k
+    end
+  end
+end
+
 function M.step(delta)
   if not M.active() then
     return nil, "no tour (agent has not sent one)"
   end
-  local n = (M.selected() or M.idx) + delta
-  if n < 1 then
-    return nil, "already at the first block"
+  local cur = M.selected() or M.idx
+  local n = tonumber(delta) or 0
+  if n == 0 then
+    return M.goto(cur)
   end
-  if n > #M.list then
-    return nil, "already at the last block"
+  local find = n > 0 and next_sibling_of or prev_sibling_of
+  local target = cur
+  for _ = 1, math.abs(n) do
+    target = find(target)
+    if not target then
+      local d = depth_of(cur)
+      if n > 0 then
+        return nil, d == 0 and "already at the last block" or "already at the last sibling"
+      else
+        return nil, d == 0 and "already at the first block" or "already at the first sibling"
+      end
+    end
   end
-  return M.goto(n)
+  return M.goto(target)
+end
+
+function M.parent()
+  if not M.active() then
+    return nil, "no tour (agent has not sent one)"
+  end
+  local cur = M.selected() or M.idx
+  local p = parent_of(cur)
+  if not p then
+    return nil, "already at the top level"
+  end
+  return M.goto(p)
+end
+
+function M.child()
+  if not M.active() then
+    return nil, "no tour (agent has not sent one)"
+  end
+  local cur = M.selected() or M.idx
+  local c = first_child_of(cur)
+  if not c then
+    return nil, "no child blocks"
+  end
+  return M.goto(c)
 end
 
 -- append: agent 分几次给块时接着往后排，不从头开始
@@ -108,6 +196,7 @@ function M.set(blocks, title, append)
   for _, b in ipairs(list) do
     seen[b.file .. ":" .. b.line] = true
   end
+  local prev_depth = #list > 0 and (list[#list].depth or 0) or -1
   for i, b in ipairs(blocks or {}) do
     local path = require("ave.editor").resolve(b.file)
     if not path then
@@ -118,11 +207,15 @@ function M.set(blocks, title, append)
       goto continue
     end
     seen[key] = true
+    local raw_depth = math.max(0, math.floor(tonumber(b.depth) or 0))
+    local depth = (#list == 0) and 0 or math.min(raw_depth, prev_depth + 1)
+    prev_depth = depth
     list[#list + 1] = {
       index = #list + 1,
       file = path,
       line = b.line or 1,
       end_line = b.end_line,
+      depth = depth,
       note = b.note or b.title,
     }
     ::continue::
@@ -215,7 +308,7 @@ local function format_list(info)
   return out
 end
 
--- 列表行：filename 保留真实路径，▶ 标当前块，描述放最后
+-- 列表行：filename 保留真实路径，▶ 标当前块，按 depth 缩进并标记可下钻节点
 function M.items()
   local items = {}
   for _, b in ipairs(M.list) do
@@ -223,17 +316,19 @@ function M.items()
     if b.end_line and b.end_line > b.line then
       where = where .. ("-%d"):format(b.end_line)
     end
+    local indent = string.rep("  ", b.depth or 0)
+    local branch = has_children(b.index) and "▾ " or ""
     items[#items + 1] = {
       filename = b.file,
       lnum = b.line,
       end_lnum = b.end_line,
-      text = (b.index == M.idx and "▶ " or "  ") .. where .. "  " .. (b.note or ""):gsub("\n", " "),
+      text = (b.index == M.idx and "▶ " or "  ") .. indent .. branch .. where .. "  " .. (b.note or ""):gsub("\n", " "),
     }
   end
   return items
 end
 
--- 列表窗口里的回车、双击、上下换行都由我们接住：避免原生跳转绕过高亮/extmark/联动
+-- 列表窗口里的回车、双击、同层上下切换与父子跳转都由我们接住
 local function map_list_keys()
   local qw = qf_win()
   local qbuf = qw and vim.api.nvim_win_get_buf(qw) or nil
@@ -262,6 +357,16 @@ local function map_list_keys()
       M.move(-vim.v.count1)
     end, opts)
   end
+  for _, key in ipairs({ "h", "<Left>" }) do
+    vim.keymap.set("n", key, function()
+      M.parent()
+    end, opts)
+  end
+  for _, key in ipairs({ "l", "<Right>" }) do
+    vim.keymap.set("n", key, function()
+      M.child()
+    end, opts)
+  end
 end
 
 -- 在列表里回车或双击：走 M.goto 才能拿到高亮和 ▶ 联动，并把焦点切回代码窗口
@@ -276,15 +381,27 @@ function M.enter(row)
   return M.goto(i)
 end
 
--- 在列表里 j/k 换行后直接触发跳转，焦点留在列表窗口方便连续浏览
+-- 在列表里 j/k 按同层级切换并直接触发跳转，焦点留在列表窗口方便连续浏览
 function M.move(delta)
   if not M.active() or vim.bo.buftype ~= "quickfix" then
     return nil, "not in the tour list"
   end
   local cur = vim.fn.line(".")
-  local target = math.min(math.max(cur + (tonumber(delta) or 0), 1), #M.list)
+  local n = tonumber(delta) or 0
+  local target = cur
+  if n ~= 0 then
+    local find = n > 0 and next_sibling_of or prev_sibling_of
+    for _ = 1, math.abs(n) do
+      local nxt = find(target)
+      if not nxt then
+        break
+      end
+      target = nxt
+    end
+  end
   if target == cur and target == M.idx then
-    return { index = M.idx, total = #M.list, file = M.list[M.idx].file, line = M.list[M.idx].line, note = M.list[M.idx].note }
+    local b = M.list[M.idx]
+    return { index = M.idx, total = #M.list, depth = b.depth or 0, file = b.file, line = b.line, note = b.note }
   end
   return M.goto(target)
 end

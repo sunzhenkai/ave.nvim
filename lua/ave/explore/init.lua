@@ -132,6 +132,10 @@ local function map_list_keys()
       M.move(-vim.v.count1)
     end, opts)
   end
+  -- 复用同一个 loclist buffer 时，清掉 tour 留下的父子层级快捷键，避免在 path 列表误触发
+  for _, key in ipairs({ "h", "l", "<Left>", "<Right>" }) do
+    pcall(vim.keymap.del, "n", key, { buffer = qbuf })
+  end
 end
 
 function M.sync()

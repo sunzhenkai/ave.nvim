@@ -30,6 +30,7 @@ const instructions = client.getInstructions() ?? "";
 check("instructions keep routine reads quiet", instructions.includes("Do not call editor_open during ordinary file reads"), instructions);
 check("instructions trigger open for locating code", instructions.includes("asks where a specific implementation lives"), instructions);
 check("instructions proactively trigger tour for flows", instructions.includes("Proactively call editor_tour once before delivering your answer"), instructions);
+check("instructions encourage hierarchical tour depth", instructions.includes("block.depth"), instructions);
 check("instructions honor explicit refusal", instructions.includes("Explicit prohibitions take precedence"), instructions);
 
 const call = async (name, args = {}) => {
@@ -63,8 +64,8 @@ check("lsp references find call site", (refs.json?.items ?? []).some((i) => i.fi
 const tour = await call("editor_tour", {
   title: "自检导览",
   blocks: [
-    { file: "lua/ave/config.lua", line: 5, note: "默认配置" },
-    { file: "lua/ave/state.lua", line: 10, note: "socket 路径" },
+    { file: "lua/ave/config.lua", line: 5, depth: 0, note: "默认配置" },
+    { file: "lua/ave/state.lua", line: 10, depth: 1, note: "socket 路径" },
   ],
 });
 check("tour installs blocks", tour.json?.count === 2 && tour.json?.current?.index === 1, tour.json ?? tour.text);

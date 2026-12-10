@@ -72,6 +72,7 @@ local res, e = r.handle("nope", {})
 check("router rejects unknown", res == nil and e.code == -32601, vim.inspect(e))
 local methods = table.concat(r.methods(), ",")
 check("router exposes editor.lsp", methods:find("editor.lsp", 1, true) ~= nil, methods)
+check("router exposes tour hierarchy", methods:find("tour.parent", 1, true) ~= nil and methods:find("tour.child", 1, true) ~= nil, methods)
 
 -- 持久化往返
 ex.save()
@@ -92,6 +93,8 @@ do
   check("claude loads deferred tools on scene match", joined:find("先用 ToolSearch 加载对应 ave 工具", 1, true) ~= nil, joined)
   check("directive keeps routine reads quiet", joined:find("普通文件读写不要自动调用 editor_open", 1, true) ~= nil, joined)
   check("directive proactively triggers tour for flows", joined:find("交付回答前主动调用一次 editor_tour", 1, true) ~= nil, joined)
+  check("directive encourages hierarchical depth", joined:find("depth", 1, true) ~= nil and joined:find("逐层缩进", 1, true) ~= nil, joined)
+  check("directive has no ascii quotes for codex toml", require("ave.agent.adapters").directive:find('"', 1, true) == nil)
   check("directive honors explicit refusal", joined:find("明确禁止优先", 1, true) ~= nil, joined)
   check("claude disables passive follow", sess.settings == nil and joined:find("--settings", 1, true) == nil, joined)
   check("claude writes no hook settings", vim.fn.filereadable(vim.fn.stdpath("cache") .. "/ave/session-t/settings.json") == 0)
@@ -131,7 +134,7 @@ do
   check("setup resets agents", cfgmod.get().agents.codex.cmd[1] == "codex" and #cfgmod.get().agents.claude.cmd == 1)
   -- keys 同理：只改一个不能把其余置空
   local k = cfgmod.setup({ keys = { toggle = "<leader>cA" } })
-  check("partial keys keeps the rest", k.keys.toggle == "<leader>cA" and k.keys.back == "<leader>a[" and k.keys.next == "<leader>aj" and k.keys.prev == "<leader>ak", vim.inspect(k.keys))
+  check("partial keys keeps the rest", k.keys.toggle == "<leader>cA" and k.keys.back == "<leader>a[" and k.keys.next == "<leader>aj" and k.keys.prev == "<leader>ak" and k.keys.parent == "<leader>ah" and k.keys.child == "<leader>al" and k.keys.path == "<leader>ap", vim.inspect(k.keys))
   require("ave").setup({})
 end
 
@@ -155,6 +158,9 @@ do
   check("normal ask mapped", has_map("n", "<leader>aq"))
   check("normal next mapped", has_map("n", "<leader>aj"))
   check("normal prev mapped", has_map("n", "<leader>ak"))
+  check("normal parent mapped", has_map("n", "<leader>ah"))
+  check("normal child mapped", has_map("n", "<leader>al"))
+  check("normal path mapped", has_map("n", "<leader>ap"))
 end
 
 -- 面板键位：Esc 只透传给 agent，跨窗口用 <C-h/j/k/l>
@@ -340,6 +346,7 @@ do
   check("tour list enter mapped", qf ~= 0 and qf_maps["<CR>"] == true)
   check("tour list double-click mapped", qf ~= 0 and qf_maps["<2-LeftMouse>"] == true)
   check("tour list j/k mapped", qf ~= 0 and qf_maps["j"] == true and qf_maps["k"] == true and qf_maps["<Down>"] == true and qf_maps["<Up>"] == true)
+  check("tour list h/l mapped", qf ~= 0 and qf_maps["h"] == true and qf_maps["l"] == true and qf_maps["<Left>"] == true and qf_maps["<Right>"] == true)
   check("tour enter jumps and marks", qf ~= 0 and vim.api.nvim_win_call(qf, function() return T.enter(2) end) ~= nil and T.idx == 2)
   check("tour enter opens real long path", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(T.win)) == long_file)
   check("tour loclist idx follows highlight", vim.fn.getloclist(T.win, { idx = 0 }).idx == 2, vim.fn.getloclist(T.win, { idx = 0 }).idx)
@@ -383,6 +390,55 @@ do
   pcall(vim.fn.delete, "/tmp/ave-tour-very-long-directory-segment-test", "rf")
 end
 
+-- 多层级缩进导览：depth 规范化、同层上下跳、h/l 进出父子节点
+do
+  local hr = T.set({
+    { file = "lua/ave/init.lua", line = 1, depth = 0, note = "1 主流程" },
+    { file = "lua/ave/config.lua", line = 3, depth = 1, note = "1.1 子步骤A" },
+    { file = "lua/ave/state.lua", line = 1, depth = 5, note = "1.1.1 跳级规范化到 depth=2" },
+    { file = "lua/ave/config.lua", line = 23, depth = 1, note = "1.2 子步骤B" },
+    { file = "lua/ave/ui/layout.lua", line = 1, depth = 0, note = "2 主流程下一步" },
+    { file = "lua/ave/editor/init.lua", line = 1, depth = 1, note = "2.1 子步骤" },
+  }, "层级导览")
+  check("hierarchy tour set", hr and hr.count == 6 and T.idx == 1)
+  check("hierarchy clamps skipped depth", T.list[3].depth == 2, T.list[3].depth)
+
+  local hitems = T.items()
+  check("hierarchy marks branch node", hitems[1].text:find("▾ %[1%]") ~= nil, hitems[1].text)
+  check("hierarchy indents child", hitems[2].text:match("^  %s%s▾ %[2%]") ~= nil, hitems[2].text)
+  check("hierarchy indents grandchild", hitems[3].text:match("^  %s%s%s%s%[3%]") ~= nil, hitems[3].text)
+
+  -- 同层上下跳：从 [1] 跳过子树 [2,3,4] 直达 [5]，再回 [1]
+  check("hierarchy step skips subtree", T.step(1) and T.idx == 5, T.idx)
+  check("hierarchy step back skips subtree", T.step(-1) and T.idx == 1, T.idx)
+  check("hierarchy parent at root errors", select(2, T.parent()) == "already at the top level")
+
+  -- l 进入子节点：[1] -> [2] -> [3]，叶子无子节点
+  check("hierarchy child enters depth 1", T.child() and T.idx == 2, T.idx)
+  check("hierarchy child enters depth 2", T.child() and T.idx == 3, T.idx)
+  check("hierarchy child at leaf errors", select(2, T.child()) == "no child blocks")
+
+  -- h 回父节点：[3] -> [2]，在 depth=1 同层跳到 [4]，同层末尾不跨父节点，再 h 回 [1]
+  check("hierarchy parent returns to depth 1", T.parent() and T.idx == 2, T.idx)
+  check("hierarchy sibling at depth 1", T.step(1) and T.idx == 4, T.idx)
+  check("hierarchy sibling stops at parent boundary", select(2, T.step(1)) == "already at the last sibling")
+  check("hierarchy sibling prev at depth 1", T.step(-1) and T.idx == 2, T.idx)
+  check("hierarchy sibling prev stops at parent boundary", select(2, T.step(-1)) == "already at the first sibling")
+  check("hierarchy parent returns to root", T.parent() and T.idx == 1, T.idx)
+
+  -- 列表窗口内 j/k/h/l 直接跳转并保持焦点在列表窗口
+  local hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
+  if hqf ~= 0 then
+    vim.api.nvim_set_current_win(hqf)
+    check("hierarchy list j skips subtree", T.move(1) and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
+    check("hierarchy list l enters child", T.child() and T.idx == 6 and vim.api.nvim_get_current_win() == hqf)
+    check("hierarchy list h returns parent", T.parent() and T.idx == 5 and vim.api.nvim_get_current_win() == hqf)
+    check("hierarchy list k returns prev sibling", T.move(-1) and T.idx == 1 and vim.api.nvim_get_current_win() == hqf)
+    vim.api.nvim_set_current_win(T.win)
+  end
+  T.clear()
+end
+
 -- 路径列表窗口：j/k 换行直接跳转、QuickFixLine idx 同步、双击/<CR> 映射且与 tour 不串台
 do
   ex.reset()
@@ -399,6 +455,7 @@ do
     pmaps[m.lhs] = true
   end
   check("path list keys mapped", pmaps["j"] and pmaps["k"] and pmaps["<CR>"] and pmaps["<2-LeftMouse>"])
+  check("path list clears tour h/l keys", not pmaps["h"] and not pmaps["l"])
   local pnext = ex.move(1)
   check("path list j jumps and keeps focus", pnext and ex.idx == 2 and vim.api.nvim_get_current_win() == pqf)
   check("path list j updates code window", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(ex.win)), ":t") == "state.lua")

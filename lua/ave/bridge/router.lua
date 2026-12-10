@@ -72,6 +72,16 @@ for _, step in ipairs({ { "next", 1 }, { "prev", -1 } }) do
   end)
 end
 
+for _, nav in ipairs({ "parent", "child" }) do
+  define("tour." .. nav, function()
+    local res, err = require("ave.tour")[nav]()
+    if not res then
+      error(err, 0)
+    end
+    return res
+  end)
+end
+
 define("tour.goto", function(p)
   local res, err = require("ave.tour").goto(p.index)
   if not res then

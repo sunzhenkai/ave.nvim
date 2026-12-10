@@ -226,7 +226,7 @@ if (sub === "hook") {
         "This server is attached to the user's Neovim session. Do not call editor_open during ordinary file reads, searches, or edits, and keep pure conceptual Q&A, short answers, or routine coding in chat only.",
         "Prefer editor_lsp over grep when you need a definition or all references: it uses the language server the user already has.",
         "Call editor_context before answering questions about 'this file', 'the current selection', or 'where the user is'.",
-        "Proactively call editor_tour once before delivering your answer whenever tracing or explaining a multi-file call chain, request/data flow, state transition, or multi-file root-cause path (or when the user asks for a walkthrough). Read first, then send the complete ordered list (file, line or line range, one or two sentences of explanation) instead of narrating each hop. Only if the list is too long for one call, append the remaining blocks with append=true.",
+        "Proactively call editor_tour once before delivering your answer whenever tracing or explaining a multi-file call chain, request/data flow, state transition, or multi-file root-cause path (or when the user asks for a walkthrough). Read first, then send the complete ordered list (file, line or line range, depth, and one or two sentences of explanation) instead of narrating each hop. Actively use block.depth (0 for top-level backbone steps, 1/2/... for nested child calls or branch details) whenever logic is hierarchical instead of flattening everything to depth 0, so the user can skim siblings with up/down and drill into children or return to parents with h/l. Only if the list is too long for one call, append the remaining blocks with append=true.",
         "Call editor_open when the user asks to open, jump, or locate code, or asks where a specific implementation lives (default focus=false; skip scattered editor_open calls when you already sent an editor_tour). Pass snippet (one stable unique line of code) together with line; it survives edits and tells you when a line number went stale.",
         "Explicit prohibitions take precedence: if the user says not to use ave, call no ave tools; if the user only forbids opening the editor or a walkthrough, avoid visible editor operations while read-only editor_context and editor_lsp remain allowed.",
         "Work off the files already on disk in the workspace on its current git branch by default: never switch branches or copy files to a temp directory to make line numbers match. If the user explicitly asked to inspect another branch or worktree, you may pass its real on-disk absolute paths and note branch differences.",
@@ -294,7 +294,7 @@ if (sub === "hook") {
 
   server.tool(
     "editor_tour",
-    "Push an ordered multi-file walkthrough (loclist of blocks plus explanations pinned above the code). Call once before answering when tracing/explaining a multi-file call chain, request/data flow, or when a walkthrough is requested; do not narrate or confirm block by block.",
+    "Push an ordered, optionally hierarchical multi-file walkthrough (indented loclist of blocks plus explanations pinned above the code). Call once before answering when tracing/explaining a multi-file call chain, request/data flow, or when a walkthrough is requested; actively use block.depth (0=top-level, 1/2/...=nested child steps) for nested logic so the user can step across siblings or drill in/out with h/l. Do not narrate or confirm block by block.",
     {
       title: z.string().optional().describe("Short name of the flow, e.g. '下单校验链路'"),
       append: z
@@ -307,11 +307,17 @@ if (sub === "hook") {
             file: z.string().describe("Absolute path or path relative to the workspace root"),
             line: z.number().int().positive().optional().describe("1-based first line of the block"),
             end_line: z.number().int().positive().optional().describe("1-based last line of the block"),
+            depth: z
+              .number()
+              .int()
+              .min(0)
+              .optional()
+              .describe("Nesting level: 0 (default) for top-level flow, 1/2/... for nested child calls or sub-steps"),
             note: z.string().describe("Why this block matters, one or two sentences"),
           }),
         )
         .min(1)
-        .describe("Ordered blocks; the user walks them with prev/next"),
+        .describe("Ordered blocks in preorder; use depth to express parent/child nesting"),
     },
     (args) => run("tour.set", { title: args.title, blocks: args.blocks, append: args.append }),
   );

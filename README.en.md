@@ -14,7 +14,7 @@ nvim ── UDS(JSON-RPC/NDJSON) ── node bridge-helper ── MCP(stdio) ─
 
 - The exploration path stack works and is persisted per workspace (`stdpath("state")/ave/path-<hash>.json`), so it survives an nvim restart.
 - Intent-driven editor integration: routine file reads and edits never hijack the editor; tracing a multi-file call chain or flow proactively pushes a guided tour before answering, and locating a specific implementation opens it; explicit requests not to use ave or operate the editor take precedence.
-- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + explanation) in a single call; you step through them, and `3<leader>ag` jumps straight to block 3.
+- Guided tour: when tracing a multi-file flow or walking through code, the agent sends one ordered list of blocks (file + line range + optional nesting `depth` + explanation) in a single call; up/down steps across siblings at the same level, `h`/`l` moves to parent/child, and `3<leader>ag` jumps straight to block 3.
 - All three agents operate the editor only through explicit tool calls; Pi needs `:Ave install pi` first.
 
 ## Install
@@ -69,8 +69,10 @@ require("ave").setup({ keys = { toggle = "<leader>cA", send = "<leader>cS" } })
 :Ave toggle           " close if open, otherwise start the default agent
 :Ave stop             " stop the current agent process
 :Ave status           " helper / socket / session state
-:Ave back             " step back along the exploration path
-:Ave forward          " step forward
+:Ave back             " step back along the exploration path (previous sibling in a tour)
+:Ave forward          " step forward (next sibling in a tour)
+:Ave parent           " jump to the parent tour block
+:Ave child            " jump to the first child tour block
 :Ave path             " dump the path into a loclist
 :Ave send             " paste the current line into the agent (:Ave send focus also jumps there)
 :Ave ref              " paste an @file:Lx-Ly reference
@@ -87,10 +89,13 @@ Default keys (installed by `setup()`, no `:Ave` needed first; override them in `
 | Key | Action |
 |---|---|
 | `<leader>aa` | Open the agent picker, start the chosen agent, hand it the cursor |
-| `<leader>a[` / `<leader>ak` | Path back / previous tour block |
-| `<leader>a]` / `<leader>aj` | Path forward / next tour block |
-| `<leader>al` | Path loclist |
-| `j` / `k` (in jump list) | Move and jump directly to that entry (keeps focus in list, syncs highlight) |
+| `<leader>a[` / `<leader>ak` | Path back / previous sibling tour block |
+| `<leader>a]` / `<leader>aj` | Path forward / next sibling tour block |
+| `<leader>ah` | Jump to parent tour block |
+| `<leader>al` | Jump to first child tour block |
+| `<leader>ap` | Path loclist |
+| `j` / `k` (in jump list) | Move across siblings and jump directly (keeps focus in list, syncs highlight) |
+| `h` / `l` (in tour list) | Move to parent / first child and jump directly (keeps focus in list) |
 | `<CR>` / `o` / double-click (in jump list) | Jump to that entry and focus the code window |
 | `<leader>aF` | Fullscreen the panel (own tab, existing splits untouched) |
 | `<leader>ag` | Next tour block; `3<leader>ag` jumps to block 3 (prompts for a number without a count) |

@@ -20,7 +20,7 @@ function M.register_commands()
   end, {
     nargs = "*",
     complete = function()
-      return { "open", "pick", "close", "toggle", "stop", "status", "install", "back", "forward", "path", "send", "ref", "full", "tour", "goto", "ask", "askhide" }
+      return { "open", "pick", "close", "toggle", "stop", "status", "install", "back", "forward", "parent", "child", "path", "send", "ref", "full", "tour", "goto", "ask", "askhide" }
     end,
     desc = "ave: native agent panel",
   })
@@ -74,6 +74,8 @@ function M.setup(opts)
       { cfg.keys.forward, "forward", "ave: path forward" },
       { cfg.keys.prev, "back", "ave: path back" },
       { cfg.keys.next, "forward", "ave: path forward" },
+      { cfg.keys.parent, "parent", "ave: tour parent" },
+      { cfg.keys.child, "child", "ave: tour child" },
       { cfg.keys.path, "path", "ave: path list" },
       { cfg.keys.full, "full", "ave: agent panel fullscreen" },
       { cfg.keys.ref, "ref", "ave: send file:line reference to agent" },
@@ -278,6 +280,13 @@ function M.dispatch(args)
     else
       res, err = require("ave.explore")[sub]()
     end
+    if not res then
+      notify(tostring(err), vim.log.levels.WARN)
+    else
+      notify(("%s %d/%d "):format(sub, res.index, res.total) .. vim.fn.fnamemodify(res.file, ":t"), vim.log.levels.INFO)
+    end
+  elseif sub == "parent" or sub == "child" then
+    local res, err = require("ave.tour")[sub]()
     if not res then
       notify(tostring(err), vim.log.levels.WARN)
     else
