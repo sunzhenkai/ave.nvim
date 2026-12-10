@@ -342,16 +342,6 @@ function M.items()
   return items
 end
 
--- 列表窗口开启自动折行，避免在全局 nowrap 配置（如 LazyVim）下长说明被右侧截断
-local function style_list_win(qw)
-  if not (qw and vim.api.nvim_win_is_valid(qw)) then
-    return
-  end
-  vim.wo[qw].wrap = true
-  vim.wo[qw].linebreak = true
-  vim.wo[qw].breakindent = true
-end
-
 -- 列表窗口里的回车、双击、同层上下切换与父子跳转都由我们接住
 local function map_list_keys()
   local qw = qf_win()
@@ -448,7 +438,6 @@ function M.sync()
   -- 列表选中行跟着当前块走（setloclist 会把 qf 光标弹回第一行）
   local qw = qf_win()
   if qw then
-    style_list_win(qw)
     pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end
 end
@@ -483,7 +472,6 @@ function M.show(opts)
   end
   map_list_keys()
   if qw then
-    style_list_win(qw)
     pcall(vim.api.nvim_win_set_cursor, qw, { M.idx, 0 })
   end
   return { count = #items, index = M.idx }

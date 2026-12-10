@@ -349,7 +349,7 @@ do
   check("tour list j/k mapped", qf ~= 0 and qf_maps["j"] == true and qf_maps["k"] == true and qf_maps["<Down>"] == true and qf_maps["<Up>"] == true)
   check("tour list h/l mapped", qf ~= 0 and qf_maps["h"] == true and qf_maps["l"] == true and qf_maps["<Left>"] == true and qf_maps["<Right>"] == true)
   check("tour list does not steal space leader", qf ~= 0 and qf_maps[" "] == nil and qf_maps["<Space>"] == nil)
-  check("tour list enables line wrap", qf ~= 0 and vim.wo[qf].wrap == true and vim.wo[qf].linebreak == true)
+  check("tour list follows nvim wrap setting", qf ~= 0 and vim.wo[qf].wrap == vim.o.wrap)
   check("tour text drops duplicate L-range", built[1].text:find("L5", 1, true) == nil, built[1].text)
   check("tour enter jumps and marks", qf ~= 0 and vim.api.nvim_win_call(qf, function() return T.enter(2) end) ~= nil and T.idx == 2)
   check("tour enter opens real long path", vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(T.win)) == long_file)
@@ -446,12 +446,21 @@ do
   check("hierarchy sibling prev stops at parent boundary", select(2, T.step(-1)) == "already at the first sibling")
   check("hierarchy parent returns to root", T.parent() and T.idx == 1, T.idx)
 
-  -- :Ave path（<leader>ap）在导览激活时重开导览列表并聚焦列表窗口
-  pcall(vim.cmd, "lclose")
+  -- :Ave path（<leader>ap）在导览激活时重开导览列表并聚焦列表窗口，且不覆盖用户/nvim 的 wrap 状态
+  vim.api.nvim_win_call(T.win, function()
+    pcall(vim.cmd, "lclose")
+  end)
   require("ave").dispatch({ "path" })
   hqf = vim.fn.getloclist(T.win, { winid = 0 }).winid
   check("path dispatch reopens active tour list", hqf ~= 0 and vim.api.nvim_get_current_win() == hqf)
-  check("reopened tour list enables wrap", hqf ~= 0 and vim.wo[hqf].wrap == true)
+  if hqf ~= 0 then
+    vim.wo[hqf].wrap = false
+    T.sync()
+    check("tour sync preserves user nowrap state", vim.wo[hqf].wrap == false)
+    vim.wo[hqf].wrap = true
+    T.sync()
+    check("tour sync preserves user wrap state", vim.wo[hqf].wrap == true)
+  end
 
   -- 列表窗口内 j/k/h/l 直接跳转并保持焦点在列表窗口
   if hqf ~= 0 then
@@ -482,7 +491,9 @@ do
   end
   check("path list keys mapped", pmaps["j"] and pmaps["k"] and pmaps["<CR>"] and pmaps["<2-LeftMouse>"])
   check("path list clears tour h/l keys", not pmaps["h"] and not pmaps["l"])
-  check("path list enables line wrap", vim.wo[pqf].wrap == true and vim.wo[pqf].linebreak == true)
+  vim.wo[pqf].wrap = false
+  ex.sync()
+  check("path list preserves wrap setting", vim.wo[pqf].wrap == false)
   local pnext = ex.move(1)
   check("path list j jumps and keeps focus", pnext and ex.idx == 2 and vim.api.nvim_get_current_win() == pqf)
   check("path list j updates code window", vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(ex.win)), ":t") == "state.lua")
